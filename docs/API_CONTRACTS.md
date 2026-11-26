@@ -1,0 +1,340 @@
+# HackForge AI — API Contracts & Specifications
+
+> **Status: DESIGNED (Pre-Implementation Specification)**  
+> *Notice: This document specifies the RESTful API contracts, request/response schemas, and error structures. Endpoints are currently in the DESIGNED state.*
+
+## 1. Global API Standards
+
+- **Base URL:** `/api/v1`
+- **Protocol:** HTTPS only
+- **Data Format:** `application/json`
+- **Error Standard:** RFC 7807 Problem Details for HTTP APIs
+- **Authentication:** `Authorization: Bearer <Supabase_JWT>` header (validated server-side using deployment-specific signing mode; token `alg` header is never trusted to select verification algorithm)
+- **CORS:** Origin validated via strict predicate function enforcing HTTPS, exact production domains, and authorized preview domain suffixes; wildcard origins (`*`) are prohibited
+- **Correlation ID:** `x-request-id` header returned in all responses
+
+### 1.1 Standard Error Format (RFC 7807)
+```json
+{
+  "type": "https://hackforge.dev/errors/validation-failed",
+  "title": "Validation Error",
+  "status": 422,
+  "detail": "Field 'country_code' must be a valid 2-letter ISO 3166-1 alpha-2 code.",
+  "instance": "/api/v1/profile",
+  "errors": [
+    {
+      "field": "country_code",
+      "code": "invalid_country_code",
+      "message": "Value 'USA' is invalid; expected 2-letter code e.g. 'US'"
+    }
+  ]
+}
+```
+
+---
+
+## 2. Endpoints Specification
+
+### 2.1 System & Health
+
+#### `GET /api/v1/health`
+- **Auth:** Public
+- **Description:** System health probe for orchestrators and load balancers.
+- **Response `200 OK`:**
+```json
+{
+  "status": "healthy",
+  "version": "0.1.0",
+  "database": "connected",
+  "timestamp": "2026-11-24T18:40:00Z"
+}
+```
+
+---
+
+### 2.2 Opportunities
+
+#### `GET /api/v1/opportunities`
+- **Auth:** Public (optional Bearer token to include saved status and match scores)
+- **Query Parameters:**
+  - `page`: integer (default: 1, min: 1)
+  - `page_size`: integer (default: 20, max: 100)
+  - `query`: string (search term across title and organization)
+  - `format`: `online` | `in_person` | `hybrid`
+  - `status`: `active` | `upcoming` | `all` (default: `active`)
+  - `sort_by`: `deadline_asc` | `prize_desc` | `relevance` (default: `deadline_asc`)
+- **Response `200 OK`:**
+```json
+{
+  "data": [
+    {
+      "id": "c1f7b779-1bf4-4f68-98e3-0d5b4528148e",
+      "slug": "kiroween-2026",
+      "title": "Kiroween 2026: The Frankenstein Challenge",
+      "organization_name": "Kiro Community",
+      "short_description": "Build innovative systems resurrecting disconnected capabilities.",
+      "format": "online",
+      "total_prize_pool_usd": 50000.00,
+      "submission_deadline_at": "2026-11-30T23:59:59Z",
+      "status": "active",
+      "confidence_score": 1.00,
+      "verified_at": "2026-11-20T12:00:00Z",
+      "is_saved": false,
+      "match_score": 92.5
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "page_size": 20,
+    "total_records": 1,
+    "total_pages": 1
+  }
+}
+```
+
+#### `GET /api/v1/opportunities/{id}`
+- **Auth:** Public
+- **Description:** Returns full opportunity details including official sources and atomic eligibility rules.
+- **Response `200 OK`:**
+```json
+{
+  "id": "c1f7b779-1bf4-4f68-98e3-0d5b4528148e",
+  "slug": "kiroween-2026",
+  "title": "Kiroween 2026: The Frankenstein Challenge",
+  "organization_name": "Kiro Community",
+  "full_description": "Comprehensive markdown description...",
+  "format": "online",
+  "total_prize_pool_usd": 50000.00,
+  "submission_deadline_at": "2026-11-30T23:59:59Z",
+  "event_start_at": "2026-11-01T00:00:00Z",
+  "event_end_at": "2026-11-30T23:59:59Z",
+  "confidence_score": 1.00,
+  "verified_at": "2026-11-20T12:00:00Z",
+  "verified_by": "Curator Lead",
+  "sources": [
+    {
+      "id": "93a65492-cf60-4927-a065-b1a1c97a814a",
+      "source_type": "official_rules",
+      "canonical_url": "https://kiroween.dev/official-rules",
+      "source_title": "Kiroween 2026 Official Rules & Eligibility",
+      "retrieved_at": "2026-11-20T12:00:00Z"
+    }
+  ],
+  "rules": [
+    {
+      "id": "b3e34b97-8d26-4d16-95ff-31295fc3a63e",
+      "rule_category": "team_size",
+      "rule_operator": "between",
+      "expected_value": { "min": 1, "max": 4 },
+      "is_mandatory": true,
+      "description": "Teams must consist of 1 to 4 individuals.",
+      "evidence": {
+        "verbatim_text": "Participants may compete individually or in teams of up to 4 members.",
+        "section_reference": "Section 3.2 - Team Composition",
+        "confidence_level": "high"
+      }
+    }
+  ]
+}
+```
+
+#### `POST /api/v1/opportunities/{id}/save`
+- **Auth:** Authenticated User
+- **Request Body:**
+```json
+{
+  "notes": "Top target for Q4; allocate 20 hrs.",
+  "priority": "high"
+}
+```
+- **Response `201 Created`:**
+```json
+{
+  "saved_at": "2026-11-24T18:41:00Z",
+  "opportunity_id": "c1f7b779-1bf4-4f68-98e3-0d5b4528148e",
+  "priority": "high"
+}
+```
+
+---
+
+### 2.3 User Profile Management
+
+Protected endpoints require a valid Supabase JWT in the `Authorization: Bearer <token>` header. Request identity cannot be spoofed via client headers, query parameters, or body payloads. Both `/api/v1/me` (canonical) and `/api/v1/profile` (alias) are supported.
+
+#### `GET /api/v1/me` (Alias: `GET /api/v1/profile`)
+- **Auth:** `Authorization: Bearer <jwt>`
+- **Response `200 OK`:**
+```json
+{
+  "user_id": "4a4e8d32-9b21-4bcf-a417-640702d733cb",
+  "full_name": "Maya Lin",
+  "country_code": "US",
+  "residence_region": "California",
+  "birth_date": "2001-04-15",
+  "is_student": true,
+  "academic_institution": "State University",
+  "graduation_year": 2027,
+  "degree_level": "undergraduate",
+  "skills": ["Rust", "TypeScript", "PostgreSQL", "Next.js"],
+  "primary_technologies": ["Axum", "React", "Tokio"],
+  "experience_level": "advanced",
+  "available_hours_per_week": 25,
+  "portfolio_url": "https://mayalin.dev",
+  "github_handle": "mayalin",
+  "created_at": "2026-11-20T10:00:00Z",
+  "updated_at": "2026-11-26T18:00:00Z"
+}
+```
+- **Error `401 Unauthorized`:** Token missing, expired, malformed, or signature invalid.
+- **Error `404 Not Found`:** Profile does not exist yet (user has not completed onboarding).
+
+#### `PATCH /api/v1/me` (Alias: `PATCH /api/v1/profile`)
+- **Auth:** `Authorization: Bearer <jwt>`
+- **Description:** Partially updates permitted user profile fields.
+- **Request Body (Partial):**
+```json
+{
+  "skills": ["Rust", "PostgreSQL", "Docker", "WebAssembly"],
+  "available_hours_per_week": 30,
+  "experience_level": "expert"
+}
+```
+- **Validation Rules & Hardening:**
+  - `#[serde(deny_unknown_fields)]`: unexpected/forbidden fields (e.g., `user_id`, `role`, `id`) are strictly rejected.
+  - Empty body `{}` is strictly rejected with 422 Unprocessable Entity ("At least one field must be provided").
+  - `full_name`: 1..=100 characters; ASCII/Unicode control characters are strictly rejected.
+  - `residence_region` & `academic_institution`: optional strings, max 100 characters.
+  - `country_code`: exactly 2 uppercase letters (ISO 3166-1 alpha-2).
+  - `birth_date`: ISO 8601 date, user must be $\ge 13$ and $\le 120$ years old.
+  - `graduation_year`: integer between 1950 and 2100.
+  - `available_hours_per_week`: integer between 0 and 120.
+  - `skills` & `primary_technologies`: array of 0..=50 strings, each 1..=50 characters.
+  - `portfolio_url`: valid `http://` or `https://` URI (max 500 chars). Dangerous schemes (`javascript:`, `data:`, `vbscript:`, `file:`) are strictly rejected.
+  - `github_handle`: valid GitHub username (1..=39 alphanumeric/hyphen characters, cannot start or end with hyphen).
+- **Response `200 OK`:** Updated profile JSON.
+- **Error `422 Unprocessable Entity`:** Validation failure with RFC 7807 problem details.
+
+#### `PUT /api/v1/me` (Alias: `PUT /api/v1/profile`)
+- **Auth:** `Authorization: Bearer <jwt>`
+- **Description:** Creates or fully replaces the caller's profile.
+- **Request Body:** Full `CreateProfileRequest` schema.
+- **Response `200 OK`** or **`201 Created`**
+
+---
+
+### 2.4 Eligibility Engine
+
+#### `POST /api/v1/opportunities/{id}/evaluate`
+- **Auth:** Authenticated User
+- **Description:** Runs the deterministic eligibility engine against the caller's profile.
+- **Response `200 OK`:**
+```json
+{
+  "opportunity_id": "c1f7b779-1bf4-4f68-98e3-0d5b4528148e",
+  "status": "ELIGIBLE",
+  "summary_reason": "All 4 mandatory requirements verified against profile.",
+  "evaluated_at": "2026-11-24T18:42:00Z",
+  "findings": [
+    {
+      "rule_id": "b3e34b97-8d26-4d16-95ff-31295fc3a63e",
+      "category": "team_size",
+      "status": "PASS",
+      "evaluated_attribute": "Solo participant (size 1)",
+      "message": "Team size 1 falls within allowed range [1, 4].",
+      "citation": "Section 3.2 - Team Composition"
+    },
+    {
+      "rule_id": "e8a93b41-2a13-4c99-b1d5-911248a313df",
+      "category": "country_restriction",
+      "status": "PASS",
+      "evaluated_attribute": "Country code: US",
+      "message": "User country is permitted under general eligibility criteria.",
+      "citation": "Section 2.1 - Jurisdictional Terms"
+    }
+  ]
+}
+```
+
+*Note on Missing Data:* If `birth_date` or `country_code` is missing/null, status returns `NEEDS_VERIFICATION` with status `MISSING_PROFILE_DATA`.
+
+---
+
+### 2.5 Matching Engine
+
+#### `POST /api/v1/matches/rank`
+- **Auth:** Authenticated User
+- **Request Body:**
+```json
+{
+  "opportunity_ids": ["c1f7b779-1bf4-4f68-98e3-0d5b4528148e"]
+}
+```
+- **Response `200 OK`:**
+```json
+{
+  "rankings": [
+    {
+      "opportunity_id": "c1f7b779-1bf4-4f68-98e3-0d5b4528148e",
+      "overall_score": 88.5,
+      "eligibility_status": "ELIGIBLE",
+      "breakdown": {
+        "skills_alignment": { "score": 90.0, "weight": 0.35, "matched_skills": ["Rust", "TypeScript"] },
+        "eligibility_multiplier": { "score": 100.0, "weight": 0.25, "status": "ELIGIBLE" },
+        "time_compatibility": { "score": 80.0, "weight": 0.20, "available_vs_required": "25h / 20h" },
+        "portfolio_fit": { "score": 85.0, "weight": 0.20, "matched_domains": ["Developer Tooling", "AI Systems"] }
+      }
+    }
+  ]
+}
+```
+
+---
+
+### 2.6 Strategy Intelligence & Workspace
+
+#### `POST /api/v1/projects/{id}/strategy/generate`
+- **Auth:** Authenticated User (Project Owner)
+- **Description:** Triggers backend AI blueprint generation with automatic deterministic fallback.
+- **Response `200 OK`:**
+```json
+{
+  "project_id": "5e138a0b-d249-4402-9993-9c84918e7d23",
+  "generation_source": "gemini_ai",
+  "concept_summary": "Evidence-first hackathon intelligence platform combining deterministic rule evaluation with explainable matching.",
+  "target_tracks": ["Best Developer Tool", "Frankenstein Innovation Track"],
+  "differentiation_points": [
+    "Deterministic Rust 3-state eligibility vs hallucinated chat answers",
+    "Evidence citations linked directly to verified rulebook sections",
+    "End-to-end milestone and submission checklist workspace"
+  ],
+  "recommended_tech_stack": {
+    "frontend": ["Next.js App Router", "Tailwind CSS", "shadcn/ui"],
+    "backend": ["Rust Axum", "Tokio", "SQLx"],
+    "database": ["PostgreSQL 16+", "Supabase RLS"]
+  },
+  "mvp_scope_definition": {
+    "must_have": ["Directory", "Deterministic eligibility engine", "Checklist"],
+    "differentiating": ["Explainable match scoring breakdown", "Evidence viewer"],
+    "post_hackathon": ["Automated multi-portal scraping", "Team voice chat"]
+  }
+}
+```
+
+#### `PUT /api/v1/projects/{id}/checklists/{item_key}`
+- **Auth:** Authenticated User (Project Owner)
+- **Request Body:**
+```json
+{
+  "is_verified": true,
+  "notes": "Verified public repo contains MIT license and reproducible README instructions."
+}
+```
+- **Response `200 OK`**
+```json
+{
+  "item_key": "public_repo_license",
+  "is_verified": true,
+  "updated_at": "2026-11-24T18:43:00Z"
+}
+```

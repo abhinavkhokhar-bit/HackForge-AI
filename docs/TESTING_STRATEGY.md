@@ -1,0 +1,206 @@
+# HackForge AI — Comprehensive Testing & Quality Strategy
+
+> **Status: PARTIALLY TESTED (Frontend & Database Layer Tested; Rust Host Toolchain Blocked by SAC)**  
+> *Notice: Frontend typecheck/lint/build is TESTED (exit code 0). Database schema, migrations, constraints, and RLS isolation suites are TESTED against PostgreSQL 16 (all pass). Native Rust compilation on Windows is BLOCKED by Windows Smart App Control (`os error 4551`). Higher-layer feature tests remain DESIGNED.*
+
+---
+
+## 1. Testing Philosophy & Quality Invariants
+
+HackForge AI enforces a rigorous **Evidence-First Quality Standard**:
+1. **Explicit Implementation Lifecycle:** All capabilities, endpoints, and components distinguish seven strict verification levels:
+   - **IMPLEMENTED:** Application source code exists in the workspace.
+   - **UNIT-TESTED:** Executable unit tests exist in source files; passing status requires execution in an unblocked environment.
+   - **DATABASE-TESTED:** Database schemas, RLS isolation policies, check constraints, and role mechanics have been directly executed and verified under live PostgreSQL 16 (`psql`) with exit code 0.
+   - **COMPILED:** Binaries/packages have successfully compiled (e.g., Next.js production build via `next build` passed; Rust formatting verified via `cargo fmt --all -- --check` in container).
+   - **INTEGRATION-TESTED:** Automated HTTP/database end-to-end integration tests executed across service boundaries.
+   - **LIVE-SUPABASE-TESTED:** Validated against live remote Supabase Auth / JWKS endpoints. *(Not yet performed; remote instance not provisioned).*
+   - **NOT YET VERIFIED:** Planned or designed capabilities with pending verification.
+
+### 1.1 Verification Status Matrix (Current Prompt 04.2 State)
+
+| Component / Layer | Implemented | Unit-Tested | Database-Tested | Compiled | Integration-Tested | Live-Supabase-Tested | Current Status |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **Database Migrations & Schema** | Yes | N/A | **Yes (100% Pass)** | N/A | **Yes (Live PG 16)** | No | **Database-Tested** |
+| **RLS Policies & Role Isolation** | Yes | N/A | **Yes (26 Assertions Pass)**| N/A | **Yes (Live PG 16)** | No | **Database-Tested** |
+| **Next.js Web Frontend** | Yes | N/A | N/A | **Yes (Exit 0)** | No | No | **Compiled & Typechecked** |
+| **Rust Code Formatting** | Yes | N/A | N/A | **Yes (`cargo fmt`)** | N/A | No | **Compiled (Format Verified)** |
+| **JWK Parser & Security Rules** | Yes | Yes (15 Tests) | N/A | Host SAC / Toolchain block | Mocked Key Service | No | **Implemented & Unit-Tested** |
+| **Profile Domain Validation** | Yes | Yes (18 Tests) | **Yes (PG 16 RLS)** | Host SAC / Toolchain block | Mocked Key Service | No | **Implemented & Unit/DB-Tested** |
+| **Profile PATCH Tri-State Logic** | Yes | Yes (5 Cases) | **Yes (PG 16 RLS)** | Host SAC / Toolchain block | Mocked Key Service | No | **Implemented & Unit/DB-Tested** |
+| **Live Remote Supabase Auth** | No | No | No | No | No | **No** | **Not yet verified** |
+2. **Deterministic Correctness via Property-Based Testing:** Mathematical algorithms and eligibility logic must satisfy invariant assertions across thousands of generated inputs.
+3. **Mandatory Quality Gates:** Code cannot merge or deploy without passing formatting (`cargo fmt`, `prettier`), linter checks (`cargo clippy -D warnings`, `eslint`), type checking (`tsc --noEmit`), and full test suites.
+
+---
+
+## 2. The Testing Pyramid
+
+```
+                     / \
+                    /   \
+                   / E2E \       Playwright (Critical User Journeys)
+                  /-------\
+                 /  Integ  \     Axum HTTP + SQLx Test DB (Auth, RLS, API)
+                /-----------\
+               /   Property  \   Proptest (Eligibility & Scoring Invariants)
+              /---------------\
+             /   Unit Tests    \ Cargo test + Vitest (Domain Logic & Components)
+            /-------------------\
+```
+
+| Layer | Tools | Scope | Target Coverage | Execution Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **Database Security & RLS** | PostgreSQL 16 (`psql`) | Tenant isolation, RLS bypass check, constraints, rollback | 100% of RLS policies | **TESTED (ALL PASS)** |
+| **Frontend Static & Build** | `tsc`, `eslint`, `next build` | Next.js compilation, strict typing, linting | Full frontend app | **TESTED (ALL PASS)** |
+| **Rust Toolchain Tests** | `cargo test`, `cargo check` | Unit and integration test suites in `api` and `domain` | All crates | **BLOCKED (Windows SAC)** |
+| **Property-Based** | `proptest` (Rust) | Combinatorial testing of eligibility rules and match formulas | 100% invariant verification | DESIGNED (Scheduled Prompt 06-07) |
+| **End-to-End** | `playwright` | Full browser flows: Search -> Evaluate -> Save -> Strategy -> Checklist | Core happy/edge paths | DESIGNED (Scheduled Prompt 11) |
+
+---
+
+## 3. Property-Based Testing Specifications (`proptest`)
+
+Property-based tests in `crates/eligibility` and `crates/matching` generate pseudo-randomized inputs to mathematically prove system invariants:
+
+### 3.1 Eligibility Engine Invariants (Design — TESTED: NO)
+```rust
+// Invariant 1: Missing Profile Data Can Never Produce ELIGIBLE
+proptest! {
+    #[test]
+    fn test_missing_data_never_eligible(
+        profile in arb_incomplete_user_profile(),
+        rules in arb_mandatory_rules()
+    ) {
+        let assessment = EligibilityEngine::evaluate(&profile, &rules);
+        prop_assert_ne!(assessment.status, EligibilityStatus::Eligible);
+    }
+}
+
+// Invariant 2: Single Mandatory Rule Failure Forces INELIGIBLE
+proptest! {
+    #[test]
+    fn test_single_failure_forces_ineligible(
+        profile in arb_valid_user_profile(),
+        mut rules in arb_mandatory_rules(),
+        failing_rule in arb_failing_rule()
+    ) {
+        rules.push(failing_rule);
+        let assessment = EligibilityEngine::evaluate(&profile, &rules);
+        prop_assert_eq!(assessment.status, EligibilityStatus::Ineligible);
+    }
+}
+
+// Invariant 3: Deterministic Idempotence
+proptest! {
+    #[test]
+    fn test_eligibility_evaluation_is_idempotent(
+        profile in arb_any_user_profile(),
+        rules in arb_any_rules()
+    ) {
+        let run1 = EligibilityEngine::evaluate(&profile, &rules);
+        let run2 = EligibilityEngine::evaluate(&profile, &rules);
+        prop_assert_eq!(run1.status, run2.status);
+        prop_assert_eq!(run1.findings.len(), run2.findings.len());
+    }
+}
+```
+
+### 3.2 Matching Engine Invariants (Design — TESTED: NO)
+```rust
+// Invariant 4: Score Bounded in [0.0, 100.0]
+proptest! {
+    #[test]
+    fn test_match_score_bounds(
+        profile in arb_user_profile(),
+        opp in arb_opportunity(),
+        status in arb_eligibility_status()
+    ) {
+        let score = MatchingEngine::calculate(&profile, &opp, status);
+        prop_assert!(score.overall_score >= 0.0);
+        prop_assert!(score.overall_score <= 100.0);
+    }
+}
+
+// Invariant 5: Ineligible Status Heavily Penalizes Match Score
+proptest! {
+    #[test]
+    fn test_ineligible_heavily_penalized(
+        profile in arb_user_profile(),
+        opp in arb_opportunity()
+    ) {
+        let eligible_score = MatchingEngine::calculate(&profile, &opp, EligibilityStatus::Eligible);
+        let ineligible_score = MatchingEngine::calculate(&profile, &opp, EligibilityStatus::Ineligible);
+        prop_assert!(ineligible_score.overall_score < eligible_score.overall_score);
+        prop_assert_eq!(ineligible_score.breakdown.eligibility_multiplier.score, 0.0);
+    }
+}
+```
+
+---
+
+## 4. Integration & Security Test Specifications
+
+### 4.1 Security & Access Control Test Matrix (Design — TESTED: NO)
+| Test Case ID | Target Component | Scenario | Expected Outcome | Execution Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **SEC-001** | `RequireAuth` Middleware | Request sent without `Authorization` header | HTTP `401 Unauthorized` with RFC 7807 payload | TESTED: NO |
+| **SEC-002** | `RequireAuth` Middleware | Request sent with expired or untrusted-issuer JWT | HTTP `401 Unauthorized` | TESTED: NO |
+| **SEC-003** | `RequireAuth` Middleware | Algorithm substitution: token with header `alg: HS256` sent when backend is configured for `asymmetric` | HTTP `401 Unauthorized` without evaluating signature | TESTED: NO |
+| **SEC-004** | `RequireAuth` Middleware | Algorithm `none` token presented | HTTP `401 Unauthorized` | TESTED: NO |
+| **SEC-005** | `RequireAuth` Middleware | Token presented with invalid audience or issuer | HTTP `401 Unauthorized` | TESTED: NO |
+| **SEC-006** | `PostgreSQL RLS` | User A cannot read User B's records via transaction-scoped query | Query returns 0 rows | TESTED: NO |
+| **SEC-007** | `PostgreSQL RLS` | User A cannot update or delete User B's records | `rows_affected == 0` | TESTED: NO |
+| **SEC-008** | `PostgreSQL RLS` | Pooled connection used by User A does not retain User A identity when checked out by User B | `current_setting('request.jwt.claim.sub', true)` returns NULL/empty | TESTED: NO |
+| **SEC-009** | `PostgreSQL RLS` | Connection role `hackforge_backend` lacks `BYPASSRLS` and `SUPERUSER` privileges | `rolbypassrls == false` and `rolsuper == false` | TESTED: NO |
+| **SEC-010** | `PostgreSQL RLS` | Missing or invalid transaction identity results in no access to user-owned records | Query returns 0 rows | TESTED: NO |
+| **SEC-011** | `OpportunityRepo` (SQLi) | Search parameter containing `' OR 1=1 --` | Treated as literal text string; returns 0 matches | TESTED: NO |
+| **SEC-012** | `IngestionService` (SSRF) | Source URL pointing to `http://169.254.169.254/latest/meta-data` | Blocked before connection; HTTP `422 Invalid Host` | TESTED: NO |
+| **SEC-013** | `GovernorRateLimiter` | 15 rapid POST requests to `/strategy/generate` within 10 seconds | HTTP `429 Too Many Requests` after limit exceeded | TESTED: NO |
+| **SEC-014** | `CorsLayer` | Request with unauthorized or spoofed `Origin` header | Request rejected or origin omitted from allow headers | TESTED: NO |
+
+---
+
+## 5. End-to-End Browser Testing (Playwright)
+
+### 5.1 Critical User Journeys Tested (Design — TESTED: NO)
+1. **Public Discovery Flow:**
+   - User loads `/opportunities`.
+   - Filters by format `online` and sorts by prize pool.
+   - Clicks opportunity to inspect verified sources and atomic rules.
+2. **Eligibility & Matching Flow:**
+   - User signs in with test credentials.
+   - Navigates to opportunity page and triggers "Evaluate Eligibility".
+   - Verifies 3-state badge (`ELIGIBLE`), human-readable findings, and rule citations.
+   - Inspects match score breakdown drawer.
+3. **Execution Workspace Flow:**
+   - User creates an execution workspace linked to the opportunity.
+   - Triggers strategy blueprint generation (tests AI or fallback).
+   - Toggles milestone and submission checklist items.
+   - Observes live deadline countdown updating.
+
+---
+
+## 6. Continuous Integration & Quality Gates
+
+The CI pipeline runs on every Pull Request during Phase 1–5:
+```bash
+# 1. Formatting Check
+cargo fmt --all -- --check
+npm run format:check
+
+# 2. Linter & Type Check
+cargo clippy --all-targets --all-features -- -D warnings
+npm run typecheck
+npm run lint
+
+# 3. Backend Unit & Property Tests
+cargo test --all
+
+# 4. Frontend Unit Tests
+npm run test:unit
+
+# 5. E2E Smoke Tests
+npx playwright test --project=chromium
+```
+All stages must exit with `0` for branch protection rules to allow merge.

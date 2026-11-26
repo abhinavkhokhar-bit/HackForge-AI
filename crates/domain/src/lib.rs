@@ -1,0 +1,108 @@
+//! # HackForge AI — Core Domain Crate
+//!
+//! This crate contains pure business domain models, invariants, and value objects.
+//! It is strictly independent of transport protocols (Axum, HTTP), database drivers (SQLx),
+//! and third-party AI provider SDKs.
+
+pub mod auth;
+pub mod profile;
+
+pub use auth::{AuthenticatedUser, JwtAlgorithm};
+pub use profile::{
+    CreateProfileRequest, DegreeLevel, ExperienceLevel, UpdateProfileRequest, UserProfile,
+};
+
+#[cfg(feature = "serde")]
+use serde::{Deserialize, Serialize};
+
+/// Application deployment environment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+pub enum Environment {
+    Development,
+    Staging,
+    Production,
+}
+
+impl Environment {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Development => "development",
+            Self::Staging => "staging",
+            Self::Production => "production",
+        }
+    }
+}
+
+impl std::str::FromStr for Environment {
+    type Err = DomainError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_lowercase().as_str() {
+            "development" | "dev" => Ok(Self::Development),
+            "staging" | "stage" => Ok(Self::Staging),
+            "production" | "prod" => Ok(Self::Production),
+            other => Err(DomainError::InvalidEnvironment(other.to_string())),
+        }
+    }
+}
+
+/// Service liveness status for health reporting.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub struct ServiceHealth {
+    pub status: &'static str,
+    pub service: &'static str,
+}
+
+impl Default for ServiceHealth {
+    fn default() -> Self {
+        Self {
+            status: "ok",
+            service: "hackforge-api",
+        }
+    }
+}
+
+/// Core domain errors.
+#[derive(Debug, thiserror::Error)]
+pub enum DomainError {
+    #[error(
+        "Invalid environment specified: '{0}'. Expected 'development', 'staging', or 'production'."
+    )]
+    InvalidEnvironment(String),
+
+    #[error("Validation error: {0}")]
+    Validation(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::str::FromStr;
+
+    #[test]
+    fn test_environment_parsing() {
+        assert_eq!(
+            Environment::from_str("development").unwrap(),
+            Environment::Development
+        );
+        assert_eq!(
+            Environment::from_str("prod").unwrap(),
+            Environment::Production
+        );
+        assert_eq!(
+            Environment::from_str("staging").unwrap(),
+            Environment::Staging
+        );
+        assert!(Environment::from_str("invalid_env").is_err());
+    }
+
+    #[test]
+    fn test_service_health_default() {
+        let health = ServiceHealth::default();
+        assert_eq!(health.status, "ok");
+        assert_eq!(health.service, "hackforge-api");
+    }
+}
