@@ -3,6 +3,7 @@
 //! Provides connection pooling, migration execution, and transaction-local identity propagation
 //! for PostgreSQL with Row-Level Security (RLS) enforcement.
 
+pub mod opportunity_repo;
 pub mod profile_repo;
 
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};

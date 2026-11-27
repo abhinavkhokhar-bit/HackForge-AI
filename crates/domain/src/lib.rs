@@ -5,9 +5,17 @@
 //! and third-party AI provider SDKs.
 
 pub mod auth;
+pub mod opportunity;
 pub mod profile;
 
 pub use auth::{AuthenticatedUser, JwtAlgorithm};
+pub use opportunity::{
+    CreateEvidenceRequest, CreateOpportunityRequest, CreateSourceRequest, Opportunity,
+    OpportunityCategory, OpportunityDetail, OpportunityFormat, OpportunityListQuery,
+    OpportunitySort, OpportunityStatus, OpportunitySummary, RequirementEvidence,
+    SaveOpportunityRequest, SavedOpportunity, SavedOpportunityItem, SourceType,
+    SourceVerificationStatus, UpdateOpportunityRequest,
+};
 pub use profile::{
     CreateProfileRequest, DegreeLevel, ExperienceLevel, UpdateProfileRequest, UserProfile,
 };

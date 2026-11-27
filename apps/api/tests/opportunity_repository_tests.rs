@@ -1,0 +1,301 @@
+//! Integration tests for HackForge AI opportunity intelligence repository.
+//!
+//! Verifies:
+//! 1. Public catalog queries return only published/active/submission_closed opportunities.
+//! 2. Draft and cancelled opportunities are never disclosed to non-admin callers.
+//! 3. Saved opportunities are scoped exclusively to the authenticated user.
+//! 4. Sources and requirement evidence respect the parent opportunity's public visibility.
+//! 5. Administrative opportunity creation, publishing, and archiving workflows.
+
+use api::db::opportunity_repo;
+use chrono::Utc;
+use domain::{
+    CreateEvidenceRequest, CreateOpportunityRequest, CreateSourceRequest, OpportunityCategory,
+    OpportunityFormat, OpportunityListQuery, OpportunityStatus, SourceType,
+    SourceVerificationStatus,
+};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+/// Helper to construct a valid test opportunity creation request.
+fn sample_create_opportunity_request(title: &str, status: OpportunityStatus) -> CreateOpportunityRequest {
+    let now = Utc::now();
+    CreateOpportunityRequest {
+        title: title.to_string(),
+        organization_name: "Test HackForge Curator".to_string(),
+        short_description: "A valid test short description exceeding ten characters.".to_string(),
+        full_description: "A comprehensive test full description explaining the competition requirements."
+            .to_string(),
+        format: OpportunityFormat::Online,
+        category: OpportunityCategory::Hackathon,
+        website_url: Some("https://example.com/test-hackathon".to_string()),
+        application_url: Some("https://example.com/apply".to_string()),
+        location_city: Some("San Francisco".to_string()),
+        location_country_code: Some("US".to_string()),
+        total_prize_pool_usd: Some(25000.0),
+        registration_start_at: now,
+        submission_deadline_at: now + chrono::Duration::days(30),
+        event_start_at: now + chrono::Duration::days(5),
+        event_end_at: now + chrono::Duration::days(30),
+        is_featured: Some(false),
+        status: Some(status),
+        technologies: Some(vec!["Rust".to_string(), "PostgreSQL".to_string()]),
+        timezone: Some("UTC".to_string()),
+    }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn test_list_public_opportunities_excludes_draft(pool: PgPool) {
+    // 1. Admin creates one published opportunity and one draft opportunity
+    let pub_req = sample_create_opportunity_request("Public Active Challenge", OpportunityStatus::Active);
+    let draft_req = sample_create_opportunity_request("Confidential Draft Challenge", OpportunityStatus::Draft);
+
+    let pub_opp = opportunity_repo::admin_create_opportunity(&pool, &pub_req, "Curator")
+        .await
+        .expect("Admin create published failed");
+
+    let _draft_opp = opportunity_repo::admin_create_opportunity(&pool, &draft_req, "Curator")
+        .await
+        .expect("Admin create draft failed");
+
+    // 2. Anonymous public listing query
+    let query = OpportunityListQuery::default();
+    let (items, total) = opportunity_repo::list_public_opportunities(&pool, &query, None)
+        .await
+        .expect("Public list failed");
+
+    // 3. Assert draft record is completely excluded
+    assert!(total >= 1);
+    assert!(items.iter().any(|item| item.id == pub_opp.id));
+    assert!(
+        !items.iter().any(|item| item.status == OpportunityStatus::Draft),
+        "Public opportunity list must NEVER contain draft records"
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn test_get_opportunity_privacy_boundary(pool: PgPool) {
+    // Create draft opportunity
+    let draft_req = sample_create_opportunity_request("Internal Draft 2027", OpportunityStatus::Draft);
+    let draft = opportunity_repo::admin_create_opportunity(&pool, &draft_req, "Curator")
+        .await
+        .expect("Create draft failed");
+
+    // Public user query by ID must return None (404 Not Found without leaking existence)
+    let public_result = opportunity_repo::get_opportunity_by_id_or_slug(
+        &pool,
+        &draft.id.to_string(),
+        None,
+        false, // Not admin
+    )
+    .await
+    .expect("Query failed");
+
+    assert!(
+        public_result.is_none(),
+        "Public consumer must receive None for draft opportunity"
+    );
+
+    // Admin query for the same ID must successfully resolve the draft record
+    let admin_result = opportunity_repo::get_opportunity_by_id_or_slug(
+        &pool,
+        &draft.id.to_string(),
+        None,
+        true, // Admin
+    )
+    .await
+    .expect("Admin query failed");
+
+    assert!(
+        admin_result.is_some(),
+        "Admin user must be able to view draft opportunity"
+    );
+    assert_eq!(admin_result.unwrap().opportunity.id, draft.id);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn test_saved_opportunities_user_isolation(pool: PgPool) {
+    let user_a = Uuid::new_v4();
+    let user_b = Uuid::new_v4();
+
+    // Create a published opportunity
+    let pub_req = sample_create_opportunity_request("Bookmarkable Hackathon", OpportunityStatus::Active);
+    let opp = opportunity_repo::admin_create_opportunity(&pool, &pub_req, "Curator")
+        .await
+        .expect("Create opp failed");
+
+    // User A saves the opportunity
+    let saved = opportunity_repo::save_opportunity(
+        &pool,
+        user_a,
+        opp.id,
+        Some("Top target for my team".to_string()),
+        Some("high".to_string()),
+    )
+    .await
+    .expect("User A save failed");
+
+    assert_eq!(saved.user_id, user_a);
+    assert_eq!(saved.opportunity_id, opp.id);
+    assert_eq!(saved.priority, "high");
+
+    // User A can list their saved opportunities
+    let user_a_saved = opportunity_repo::list_saved_opportunities(&pool, user_a)
+        .await
+        .expect("User A list failed");
+    assert_eq!(user_a_saved.len(), 1);
+    assert_eq!(user_a_saved[0].opportunity_id, opp.id);
+
+    // User B lists saved opportunities - must be completely empty
+    let user_b_saved = opportunity_repo::list_saved_opportunities(&pool, user_b)
+        .await
+        .expect("User B list failed");
+    assert_eq!(
+        user_b_saved.len(),
+        0,
+        "User B must not see User A's saved opportunities"
+    );
+
+    // User B attempts to delete User A's saved bookmark - must return false (0 rows deleted)
+    let b_delete_attempt = opportunity_repo::remove_saved_opportunity(&pool, user_b, opp.id)
+        .await
+        .expect("Delete call failed");
+    assert!(!b_delete_attempt, "User B cannot remove User A's saved bookmark");
+
+    // User A removes their saved bookmark
+    let a_delete = opportunity_repo::remove_saved_opportunity(&pool, user_a, opp.id)
+        .await
+        .expect("User A delete failed");
+    assert!(a_delete, "User A must be able to remove own saved bookmark");
+
+    // User A list is now empty
+    let user_a_saved_after = opportunity_repo::list_saved_opportunities(&pool, user_a)
+        .await
+        .expect("List after delete failed");
+    assert_eq!(user_a_saved_after.len(), 0);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn test_cannot_save_draft_opportunity(pool: PgPool) {
+    let user_a = Uuid::new_v4();
+
+    // Create a draft opportunity
+    let draft_req = sample_create_opportunity_request("Secret Draft Challenge", OpportunityStatus::Draft);
+    let draft_opp = opportunity_repo::admin_create_opportunity(&pool, &draft_req, "Curator")
+        .await
+        .expect("Create draft failed");
+
+    // User A attempts to save the draft opportunity - must fail
+    let save_attempt = opportunity_repo::save_opportunity(
+        &pool,
+        user_a,
+        draft_opp.id,
+        Some("Should fail".to_string()),
+        Some("medium".to_string()),
+    )
+    .await;
+
+    assert!(
+        save_attempt.is_err(),
+        "Saving a draft opportunity must be rejected"
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn test_source_and_evidence_curation_lifecycle(pool: PgPool) {
+    // 1. Create published opportunity
+    let pub_req = sample_create_opportunity_request("Evidence Verified Challenge", OpportunityStatus::Active);
+    let opp = opportunity_repo::admin_create_opportunity(&pool, &pub_req, "Curator")
+        .await
+        .expect("Create opp failed");
+
+    // 2. Attach an official source
+    let source_req = CreateSourceRequest {
+        source_type: SourceType::OfficialRules,
+        canonical_url: "https://example.com/rules-2026".to_string(),
+        source_title: "Official Hackathon Rulebook".to_string(),
+        source_publisher: Some("Organizing Committee".to_string()),
+        verification_status: Some(SourceVerificationStatus::Verified),
+        notes: Some("Primary source for eligibility clauses".to_string()),
+    };
+
+    let source = opportunity_repo::admin_add_source(&pool, opp.id, &source_req)
+        .await
+        .expect("Add source failed");
+
+    assert_eq!(source.opportunity_id, opp.id);
+    assert_eq!(source.source_type, SourceType::OfficialRules);
+
+    // 3. Attach requirement evidence linked to that source
+    let evidence_req = CreateEvidenceRequest {
+        source_id: source.id,
+        eligibility_rule_id: None,
+        verbatim_text: "Participants must be at least 18 years old on the start date.".to_string(),
+        section_reference: Some("Section 4.1".to_string()),
+        confidence_level: Some("high".to_string()),
+    };
+
+    let evidence = opportunity_repo::admin_add_evidence(&pool, opp.id, &evidence_req)
+        .await
+        .expect("Add evidence failed");
+
+    assert_eq!(evidence.source_id, source.id);
+    assert_eq!(evidence.opportunity_id, Some(opp.id));
+
+    // 4. Retrieve complete opportunity detail and verify sources and evidence are populated
+    let detail = opportunity_repo::get_opportunity_by_id_or_slug(
+        &pool,
+        &opp.id.to_string(),
+        None,
+        false,
+    )
+    .await
+    .expect("Get detail failed")
+    .expect("Opportunity should be found");
+
+    assert_eq!(detail.sources.len(), 1);
+    assert_eq!(detail.sources[0].id, source.id);
+    assert_eq!(detail.evidence.len(), 1);
+    assert_eq!(detail.evidence[0].id, evidence.id);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn test_admin_publish_and_archive_lifecycle(pool: PgPool) {
+    // 1. Create a draft opportunity
+    let draft_req = sample_create_opportunity_request("Lifecycle Opportunity", OpportunityStatus::Draft);
+    let opp = opportunity_repo::admin_create_opportunity(&pool, &draft_req, "Curator")
+        .await
+        .expect("Create draft failed");
+
+    assert_eq!(opp.status, OpportunityStatus::Draft);
+    assert!(opp.published_at.is_none());
+
+    // 2. Admin publishes opportunity
+    let published = opportunity_repo::admin_set_status(&pool, opp.id, OpportunityStatus::Published)
+        .await
+        .expect("Publish failed")
+        .expect("Opportunity should exist");
+
+    assert_eq!(published.status, OpportunityStatus::Published);
+    assert!(published.published_at.is_some());
+
+    // 3. Admin archives opportunity
+    let archived = opportunity_repo::admin_set_status(&pool, opp.id, OpportunityStatus::Archived)
+        .await
+        .expect("Archive failed")
+        .expect("Opportunity should exist");
+
+    assert_eq!(archived.status, OpportunityStatus::Archived);
+
+    // 4. Public query for archived opportunity must return None
+    let public_res = opportunity_repo::get_opportunity_by_id_or_slug(
+        &pool,
+        &opp.id.to_string(),
+        None,
+        false,
+    )
+    .await
+    .expect("Public query failed");
+
+    assert!(public_res.is_none(), "Archived opportunity must not be visible to public users");
+}

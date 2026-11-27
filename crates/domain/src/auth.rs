@@ -12,11 +12,25 @@ pub struct AuthenticatedUser {
     pub email: Option<String>,
     /// Supabase user role from JWT `role` claim (defaults to "authenticated").
     pub role: String,
+    /// Whether user holds verified server-side administrative authority.
+    #[serde(default)]
+    pub is_admin: bool,
 }
 
 impl AuthenticatedUser {
     pub fn new(id: Uuid, email: Option<String>, role: String) -> Self {
-        Self { id, email, role }
+        let is_admin = role == "admin" || role == "service_role";
+        Self {
+            id,
+            email,
+            role,
+            is_admin,
+        }
+    }
+
+    pub fn with_admin(mut self, is_admin: bool) -> Self {
+        self.is_admin = is_admin;
+        self
     }
 }
 

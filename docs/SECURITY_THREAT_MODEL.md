@@ -188,3 +188,29 @@ When ingesting external URLs (e.g., verifying an opportunity source URL):
 - In the `tracing` setup, request headers for `Authorization`, `Cookie`, and `Set-Cookie` are explicitly masked (`[REDACTED]`).
 - Error messages returned to client callers adhere to RFC 7807 and strip out raw database stack traces, SQL strings, or file paths.
 - Internal errors are logged with unique UUID correlation IDs (`x-request-id`) so operators can inspect internal logs without leaking details to end users.
+
+---
+
+### 3.7 Opportunity Catalog & Evidence Access Control (Prompt 05)
+
+#### 1. Administrative Authorization Boundary (`AdminUser` Extractor)
+- In Axum middleware and route extractors, administrative routes (`/api/v1/admin/*`) require `AdminUser(pub AuthenticatedUser)`.
+- `AdminUser` fails closed, emitting RFC 7807 `403 Forbidden` unless the user's cryptographically validated Supabase JWT claims satisfy:
+  - `claims.app_metadata.role == "admin"` OR
+  - `claims.app_metadata.roles.contains("admin")` OR
+  - `claims.role == "service_role"`
+- Client-supplied flags (e.g. `is_admin` in request body, headers, or query parameters) are strictly ignored.
+- Ordinary authenticated users (e.g. students) cannot create, modify, publish, or archive opportunities.
+
+#### 2. Database Least-Privilege & Public Isolation
+- `anon` and `authenticated` roles hold strictly `SELECT` grants on catalog tables.
+- `INSERT`, `UPDATE`, and `DELETE` on catalog tables (`opportunities`, `opportunity_sources`, `eligibility_rules`, `requirement_evidence`) are revoked from `PUBLIC`, `anon`, and `authenticated`.
+- PostgreSQL RLS enforces that unauthenticated visitors and regular users can only read opportunities with status in `('published', 'active', 'submission_closed')`. Draft, archived, and cancelled records are filtered out at the engine level.
+- Child tables (`opportunity_sources`, `requirement_evidence`) evaluate parent opportunity status in their RLS policies, preventing indirect information disclosure through direct ID lookups.
+
+#### 3. URL Protocol Whitelist & SSRF Prevention
+- All incoming URLs (`website_url`, `application_url`, `canonical_url`) are validated at both the Rust domain layer (`validate_http_url`) and PostgreSQL check constraints (`chk_opportunity_website_url_protocol`, `chk_opportunity_sources_url_protocol`).
+- Only `http://` and `https://` schemes are permitted; maximum length is capped at 2048 characters.
+- Dangerous pseudowired protocols (`javascript:`, `data:`, `file:`) and control characters are rejected before database persistence.
+- Storing a URL is decoupled from network egress: no runtime crawling or preview fetching is executed in Prompt 05, eliminating SSRF attack surfaces in this layer.
+

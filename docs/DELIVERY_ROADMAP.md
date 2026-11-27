@@ -63,9 +63,9 @@ To ensure unambiguous sequencing and avoid coupling distinct concerns into overs
 | :--- | :--- | :--- |
 | **Prompt 01** | Architecture, System Design & Engineering Blueprint | **COMPLETED** |
 | **Prompt 02 / 02.1** | Repository Foundation, Monorepo Scaffold & Toolchain Diagnostics | **COMPLETED** |
-| **Prompt 03** | **Database Foundation, Migrations, Constraints, Indexes & RLS Implementation**<br/>*(Strictly no authentication middleware or user session management)* | **IN PROGRESS** |
-| **Prompt 04** | **Backend Authentication, Supabase JWT Verification & Authorization Middleware**<br/>*(Extracts verified user ID from JWT `sub` claim for transaction-local DB scoping)* | **SCHEDULED** |
-| **Prompt 05** | Opportunity Management, Sources, Rules & Curated Seed Ingestion | **SCHEDULED** |
+| **Prompt 03 / 03.1 / 03.2** | Database Foundation, Migrations, Constraints, Indexes & RLS Implementation | **COMPLETED (Database-Tested)** |
+| **Prompt 04 / 04.1–04.4** | Authentication, Supabase JWT Verification, Identity Scoping & User Profiles | **COMPLETED (Database-Tested)** |
+| **Prompt 05** | Opportunity Intelligence, Verified Evidence Catalog, Public Discovery & Admin API | **COMPLETED (Conditionally Accepted)** |
 | **Prompt 06** | Deterministic Eligibility Engine (3-State evaluation & Proptest suites) | **SCHEDULED** |
 | **Prompt 07** | Explainable Matching Engine (Multi-factor scoring & Proptest suites) | **SCHEDULED** |
 | **Prompt 08** | Google Gemini AI Adapter & Deterministic Rule-Based Fallback Engine | **SCHEDULED** |

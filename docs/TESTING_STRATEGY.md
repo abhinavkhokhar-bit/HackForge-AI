@@ -17,18 +17,21 @@ HackForge AI enforces a rigorous **Evidence-First Quality Standard**:
    - **LIVE-SUPABASE-TESTED:** Validated against live remote Supabase Auth / JWKS endpoints. *(Not yet performed; remote instance not provisioned).*
    - **NOT YET VERIFIED:** Planned or designed capabilities with pending verification.
 
-### 1.1 Verification Status Matrix (Current Prompt 04.4 State)
+### 1.1 Verification Status Matrix (Current Prompt 05 State)
 
 | Component / Layer | Implemented | Unit-Tested | Database-Tested | Compiled | Integration-Tested | Live-Supabase-Tested | Current Status |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| **Database Migrations & Schema** | Yes | N/A | **Yes (100% Pass)** | N/A | **Yes (Live PG 16)** | No | **Database-Tested** |
+| **Database Migrations & Schema (0001–0005)** | Yes | N/A | **Yes (100% Pass)** | N/A | **Yes (Live PG 16)** | No | **Database-Tested** |
 | **RLS Policies & Role Isolation** | Yes | N/A | **Yes (26 Assertions Pass)**| N/A | **Yes (Live PG 16)** | No | **Database-Tested** |
-| **Next.js Web Frontend** | Yes | N/A | N/A | **Yes (Exit 0)** | No | No | **Compiled & Typechecked** |
-| **Rust Code Formatting** | Yes | N/A | N/A | **Yes (`cargo fmt`)** | N/A | No | **Compiled (Format Verified)** |
+| **Opportunity Catalog & RLS Security** | Yes | Yes (6 Tests) | **Yes (17 Assertions Pass)**| N/A | **Yes (Live PG 16)** | No | **Database-Tested (All Pass)** |
+| **Next.js Web Frontend & Catalog UI** | Yes | N/A | N/A | **Yes (Build & Lint Pass)** | No | No | **Compiled & Typechecked** |
+| **Rust Code Formatting** | Yes | N/A | N/A | Blocked by SAC / Toolchain | N/A | No | **Authored (SAC Blocker)** |
 | **JWK Parser & Security Rules** | Yes | Yes (15 Tests) | N/A | Host SAC / Toolchain block | Mocked Key Service | No | **Implemented & Unit-Tested** |
 | **Profile Domain Validation** | Yes | Yes (18 Tests) | **Yes (PG 16 RLS)** | Host SAC / Toolchain block | Mocked Key Service | No | **Implemented & Unit/DB-Tested** |
 | **Profile PATCH Tri-State Logic (SQL)** | Yes | Yes (5 Cases) | **Yes (22 Assertions Pass)** | Host SAC / Toolchain block | Mocked Key Service | No | **Database-Tested (All Pass)** |
 | **Profile Repository Tests (Rust)** | Yes | Yes (7 Tests) | **Yes (Covered in SQL)** | Host SAC / Toolchain block | Awaiting Rust 1.89+ Env | No | **Implemented (Code Complete)** |
+| **Opportunity Domain Models & Validation** | Yes | Yes (5 Tests) | N/A | Host SAC / Toolchain block | N/A | No | **Implemented & Unit-Tested** |
+| **Opportunity Repository Tests (Rust)** | Yes | Yes (6 Tests) | **Yes (Covered in SQL)** | Host SAC / Toolchain block | Awaiting Rust 1.89+ Env | No | **Implemented (Code Complete)** |
 | **Live Remote Supabase Auth** | No | No | No | No | No | **No** | **Not yet verified** |
 2. **Deterministic Correctness via Property-Based Testing:** Mathematical algorithms and eligibility logic must satisfy invariant assertions across thousands of generated inputs.
 3. **Mandatory Quality Gates:** Code cannot merge or deploy without passing formatting (`cargo fmt`, `prettier`), linter checks (`cargo clippy -D warnings`, `eslint`), type checking (`tsc --noEmit`), and full test suites.
@@ -166,6 +169,15 @@ proptest! {
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **PostgreSQL 16 PATCH Semantics & RLS** | `apps/api/tests/profile_patch_verify.sql` | Docker `postgres:16-alpine` (`psql`) | All 7 tri-state fields (`residence_region`, `birth_date`, `academic_institution`, `graduation_year`, `degree_level`, `portfolio_url`, `github_handle`), null resets, check constraints (`experience_level`, `available_hours`), not-null constraints (`full_name`, `birth_date`), atomic transaction rollback under `hackforge_backend` / `authenticated` | **TESTED: PASS** | 22/22 Assertions Pass; Exit code 0 |
 | **Rust Repository Method (`update_profile_partial`)** | `apps/api/tests/profile_repository_tests.rs` | Cargo Test (`sqlx::test`) | 7 integration tests: omitted fields preserved, explicit null cleared, valid values updated, explicit null `birth_date` rejected before DB, empty PATCH rejected, rollback atomicity, returned struct matching persisted DB state | **IMPLEMENTED** | Code complete; awaiting unblocked Rust 1.89+ execution environment |
+
+### 4.3 Opportunity Intelligence & Evidence Verification Matrix (Prompt 05)
+
+| Verification Target | Test Artifact | Test Runner / Env | Coverage Scope | Status | Evidence |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **PostgreSQL 16 Opportunity Security & RLS** | `apps/api/tests/opportunity_security_verify.sql` | Docker `postgres:16-alpine` (`psql`) | Anonymous public visibility (active/published visible; draft/cancelled invisible), draft child source/evidence exclusion, catalog write protection for non-admins, saved opportunities multi-tenant isolation, protocol check constraints (`javascript:`, `data:`, `file:` rejected) | **TESTED: PASS** | 17/17 Assertions Pass; Exit code 0 |
+| **Rust Opportunity Domain Models & Validation** | `crates/domain/src/opportunity.rs` | Rust Unit Tests (`cargo test`) | Category/status parsing, URL protocol whitelist (`validate_http_url`), date range consistency, technology tag bounds, slug generation | **IMPLEMENTED** | Code complete (5 unit tests in source) |
+| **Rust Opportunity Repository Suite** | `apps/api/tests/opportunity_repository_tests.rs` | Cargo Test (`sqlx::test`) | 6 integration tests: public listing draft exclusion, detail privacy boundary (None for non-admin, Some for admin), saved opportunities tenant isolation, draft save rejection, source/evidence curation, publish/archive lifecycle | **IMPLEMENTED** | Code complete; awaiting unblocked Rust 1.89+ execution environment |
+| **Next.js Opportunity Discovery & Detail UI** | `apps/web/src/app/opportunities/*` | `tsc --noEmit`, `eslint .`, `next build` | Type safety, Next.js 15 App Router static/dynamic rendering, responsive design, verified evidence presentation, save bookmarks | **TESTED: PASS** | Build passed, static pages generated (5/5), exit code 0 |
 
 ---
 

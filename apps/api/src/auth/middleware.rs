@@ -38,6 +38,35 @@ where
     }
 }
 
+/// Extractor for handlers requiring verified administrative authority.
+///
+/// Guaranteed to resolve only when the route is guarded by `require_auth` AND
+/// the authenticated user holds server-verified administrator authority.
+#[derive(Debug, Clone)]
+pub struct AdminUser(pub AuthenticatedUser);
+
+#[axum::async_trait]
+impl<S> FromRequestParts<S> for AdminUser
+where
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let auth_user = AuthUser::from_request_parts(parts, state).await?;
+        if !auth_user.0.is_admin {
+            tracing::warn!(
+                user_id = %auth_user.0.id,
+                "Unauthorized administrative endpoint access attempt"
+            );
+            return Err(ApiError::Forbidden(
+                "Administrative authority required to perform this action.".to_string(),
+            ));
+        }
+        Ok(AdminUser(auth_user.0))
+    }
+}
+
 /// Axum middleware enforcing valid Supabase JWT authentication.
 ///
 /// 1. Extracts `Authorization: Bearer <token>`.

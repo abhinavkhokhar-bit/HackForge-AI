@@ -189,7 +189,22 @@ impl AuthService {
 
         let role = claims.role.unwrap_or_else(|| "authenticated".to_string());
 
-        Ok(AuthenticatedUser::new(user_id, claims.email, role))
+        let is_admin = claims
+            .app_metadata
+            .get("role")
+            .and_then(|r| r.as_str())
+            .map_or(false, |r| r == "admin" || r == "curator")
+            || claims
+                .app_metadata
+                .get("roles")
+                .and_then(|r| r.as_array())
+                .map_or(false, |arr| {
+                    arr.iter().any(|v| v.as_str() == Some("admin") || v.as_str() == Some("curator"))
+                })
+            || claims.role.as_deref() == Some("service_role")
+            || claims.role.as_deref() == Some("admin");
+
+        Ok(AuthenticatedUser::new(user_id, claims.email, role).with_admin(is_admin))
     }
 }
 

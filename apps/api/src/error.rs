@@ -20,8 +20,8 @@ pub enum ApiError {
     #[error("Authentication required: {0}")]
     Unauthorized(String),
 
-    #[error("Access forbidden")]
-    Forbidden,
+    #[error("Access forbidden: {0}")]
+    Forbidden(String),
 
     #[error("Validation error: {0}")]
     Validation(String),
@@ -40,10 +40,10 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, title, detail) = match self {
             Self::Unauthorized(msg) => (StatusCode::UNAUTHORIZED, "Unauthorized", msg),
-            Self::Forbidden => (
+            Self::Forbidden(msg) => (
                 StatusCode::FORBIDDEN,
                 "Forbidden",
-                "You do not have permission to access this resource.".to_string(),
+                msg,
             ),
             Self::Validation(msg) => (StatusCode::UNPROCESSABLE_ENTITY, "Validation Error", msg),
             Self::NotFound(msg) => (StatusCode::NOT_FOUND, "Not Found", msg),

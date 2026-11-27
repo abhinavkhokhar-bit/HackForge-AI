@@ -676,6 +676,7 @@ Versioned SQL migrations are organized strictly in [`apps/api/migrations/`](file
 2. **`20261126000002_core_schema.sql`**: Creates all 13 application tables with strict foreign keys, CHECK constraints, and UTC timestamps.
 3. **`20261126000003_indexes_and_constraints.sql`**: B-tree and GIN indexes for query performance, lookups, and sorting.
 4. **`20261126000004_row_level_security.sql`**: Enforces `FORCE ROW LEVEL SECURITY`, configures public catalog read policies with child table visibility bound to parent opportunity status, authenticated user isolation, and append-only audit event policies.
+5. **`20261127000001_opportunity_intelligence.sql`**: Extends `opportunities` with categories (`hackathon`, `competition`, `fellowship`, `grant`, `developer_program`, `internship`, `other`), website and application URLs, publication timestamps, timezone, technology tags, and `cancelled` status. Enforces URL protocol constraints (`http://` and `https://` only) to block dangerous schemes (`javascript:`, `data:`, `file:`). Extends `opportunity_sources` with verification status and notes. Links `requirement_evidence` directly to opportunities. Implements administrative RLS policies for `hackforge_backend`.
 
 > [!IMPORTANT]
 > **SQLx Migration Discovery Hygiene:**  
@@ -741,4 +742,28 @@ Executed against live PostgreSQL 16 engine (`docker exec hackforge-role-verify p
 - `TEST PASSED: Test 9.2: chk_opportunity_dates rejected deadline > event_end`
 - `TEST PASSED: Test 9.3: chk_match_overall_score rejected overall_score > 100.0`
 - `TEST PASSED: Test 10: Rollback script successfully dropped all 13 application tables`
+
+### 7.4 Verified PostgreSQL 16 Test Results (Prompt 05 Opportunity Intelligence & Evidence Suite)
+
+Executed against live PostgreSQL 16 engine (`docker exec hackforge-opp-test psql -U hackforge_backend -d hackforge -f /opportunity_security_verify.sql`):
+
+- `TEST PASSED: Anon user can read active opportunity`
+- `TEST PASSED: Anon user cannot read draft opportunity (RLS active)`
+- `TEST PASSED: Anon user can read sources of public opportunity`
+- `TEST PASSED: Anon user cannot read sources of draft opportunity`
+- `TEST PASSED: Anon user cannot read evidence of draft opportunity`
+- `TEST PASSED: Authenticated user cannot INSERT into opportunities (Permission Denied)`
+- `TEST PASSED: Authenticated user cannot UPDATE opportunities (Permission Denied)`
+- `TEST PASSED: Anon user cannot INSERT into opportunities (Permission Denied)`
+- `TEST PASSED: User A successfully saved and read opportunity`
+- `TEST PASSED: User B cannot read User A saved opportunity (0 rows returned)`
+- `TEST PASSED: User B cannot update User A saved opportunity (0 rows affected)`
+- `TEST PASSED: User B cannot delete User A saved opportunity (0 rows affected)`
+- `TEST PASSED: User A successfully cleaned up saved bookmark`
+- `TEST PASSED: javascript: URL rejected by check constraint`
+- `TEST PASSED: data: URL rejected by check constraint`
+- `TEST PASSED: file: URL rejected by check constraint in sources`
+- `TEST PASSED: Invalid category rejected by check constraint`
+- `TEST PASSED: Invalid status rejected by check constraint`
+- `=== ALL OPPORTUNITY SECURITY & RLS VERIFICATION TESTS PASSED (17/17) ===`
 

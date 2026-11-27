@@ -1,19 +1,22 @@
 //! API route definitions and router construction.
 
+pub mod admin_opportunities;
 pub mod health;
 pub mod me;
+pub mod opportunities;
+pub mod saved_opportunities;
 
 use crate::auth::{require_auth, AuthService};
 use crate::config::AppConfig;
 use axum::http::{header, Method};
-use axum::routing::get;
+use axum::routing::{delete, get, post};
 use axum::Router;
 use sqlx::PgPool;
 use std::sync::Arc;
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 
-/// Builds the primary Axum router for the application with separate public and protected routes.
+/// Builds the primary Axum router for the application with separate public, protected, and admin routes.
 pub fn create_router(
     config: &AppConfig,
     pool: Option<PgPool>,
@@ -36,12 +39,32 @@ pub fn create_router(
         ])
         .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, header::ACCEPT]);
 
-    // Public routes (unauthenticated)
-    let public_routes = Router::new().route("/api/v1/health", get(health::get_health));
+    // Public health route
+    let base_public_routes = Router::new().route("/api/v1/health", get(health::get_health));
 
-    // Protected routes (guarded by require_auth middleware)
-    let protected_routes = if let Some(pg_pool) = pool {
-        Router::new()
+    let router = if let Some(pg_pool) = pool {
+        // Public opportunity catalog routes (with database pool)
+        let public_catalog_routes = Router::new()
+            .route(
+                "/api/v1/opportunities",
+                get(opportunities::list_opportunities),
+            )
+            .route(
+                "/api/v1/opportunities/:id",
+                get(opportunities::get_opportunity_detail),
+            )
+            .route(
+                "/api/v1/opportunities/:id/sources",
+                get(opportunities::get_opportunity_sources),
+            )
+            .route(
+                "/api/v1/opportunities/:id/evidence",
+                get(opportunities::get_opportunity_evidence),
+            )
+            .with_state(pg_pool.clone());
+
+        // Protected user routes (guarded by require_auth middleware)
+        let protected_user_routes = Router::new()
             .route(
                 "/api/v1/me",
                 get(me::get_me).patch(me::patch_me).put(me::put_me),
@@ -50,18 +73,60 @@ pub fn create_router(
                 "/api/v1/profile",
                 get(me::get_me).patch(me::patch_me).put(me::put_me),
             )
-            .with_state(pg_pool)
+            .route(
+                "/api/v1/me/saved-opportunities",
+                get(saved_opportunities::list_saved).post(saved_opportunities::save_opportunity),
+            )
+            .route(
+                "/api/v1/me/saved-opportunities/:opportunity_id",
+                delete(saved_opportunities::delete_saved),
+            )
+            .route(
+                "/api/v1/opportunities/:id/save",
+                post(saved_opportunities::save_by_path_id)
+                    .delete(saved_opportunities::delete_by_path_id),
+            )
+            .with_state(pg_pool.clone())
             .layer(axum::middleware::from_fn_with_state(
                 auth_service.clone(),
                 require_auth,
-            ))
+            ));
+
+        // Protected administrative routes (guarded by require_auth, handler checks AdminUser)
+        let admin_routes = Router::new()
+            .route(
+                "/api/v1/admin/opportunities",
+                post(admin_opportunities::admin_create),
+            )
+            .route(
+                "/api/v1/admin/opportunities/:id/publish",
+                post(admin_opportunities::admin_publish),
+            )
+            .route(
+                "/api/v1/admin/opportunities/:id/archive",
+                post(admin_opportunities::admin_archive),
+            )
+            .route(
+                "/api/v1/admin/opportunities/:id/sources",
+                post(admin_opportunities::admin_add_source),
+            )
+            .route(
+                "/api/v1/admin/opportunities/:id/evidence",
+                post(admin_opportunities::admin_add_evidence),
+            )
+            .with_state(pg_pool)
+            .layer(axum::middleware::from_fn_with_state(
+                auth_service,
+                require_auth,
+            ));
+
+        base_public_routes
+            .merge(public_catalog_routes)
+            .merge(protected_user_routes)
+            .merge(admin_routes)
     } else {
-        Router::new()
+        base_public_routes
     };
 
-    Router::new()
-        .merge(public_routes)
-        .merge(protected_routes)
-        .layer(cors)
-        .layer(TraceLayer::new_for_http())
+    router.layer(cors).layer(TraceLayer::new_for_http())
 }

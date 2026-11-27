@@ -7,5 +7,5 @@ pub mod service;
 
 pub use claims::SupabaseClaims;
 pub use jwks::{JwksClient, JwksError};
-pub use middleware::{require_auth, AuthUser};
+pub use middleware::{require_auth, AdminUser, AuthUser};
 pub use service::{AuthError, AuthService, VerificationStrategy};

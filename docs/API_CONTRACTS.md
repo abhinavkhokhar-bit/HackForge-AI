@@ -138,11 +138,12 @@
 }
 ```
 
-#### `POST /api/v1/opportunities/{id}/save`
-- **Auth:** Authenticated User
+#### `POST /api/v1/opportunities/{id}/save` (Alias: `POST /api/v1/me/saved-opportunities`)
+- **Auth:** Authenticated User (`Authorization: Bearer <token>`)
 - **Request Body:**
 ```json
 {
+  "opportunity_id": "c1f7b779-1bf4-4f68-98e3-0d5b4528148e",
   "notes": "Top target for Q4; allocate 20 hrs.",
   "priority": "high"
 }
@@ -150,11 +151,53 @@
 - **Response `201 Created`:**
 ```json
 {
-  "saved_at": "2026-11-24T18:41:00Z",
+  "id": "aaaaaaaa-1111-4111-8111-111111111111",
+  "user_id": "4a4e8d32-9b21-4bcf-a417-640702d733cb",
   "opportunity_id": "c1f7b779-1bf4-4f68-98e3-0d5b4528148e",
-  "priority": "high"
+  "notes": "Top target for Q4; allocate 20 hrs.",
+  "priority": "high",
+  "created_at": "2026-11-27T19:00:00Z"
 }
 ```
+
+#### `GET /api/v1/me/saved-opportunities`
+- **Auth:** Authenticated User
+- **Response `200 OK`:** Returns array of saved opportunity items with joined summary cards.
+
+#### `DELETE /api/v1/me/saved-opportunities/{opportunity_id}` (Alias: `DELETE /api/v1/opportunities/{id}/save`)
+- **Auth:** Authenticated User
+- **Response `204 No Content`**
+
+---
+
+### 2.2.1 Administrative Opportunity Curation
+
+Administrative curation endpoints require server-side administrative authority (`app_metadata.role == 'admin'` in verified Supabase JWT). Regular authenticated students attempting these endpoints receive HTTP `403 Forbidden`.
+
+#### `POST /api/v1/admin/opportunities`
+- **Auth:** Admin (`AdminUser`)
+- **Request Body:** `CreateOpportunityRequest` (title, organization_name, format, category, website_url, application_url, dates, status, technologies, etc.)
+- **Response `201 Created`:** Returns full created `Opportunity` entity.
+
+#### `POST /api/v1/admin/opportunities/{id}/publish`
+- **Auth:** Admin (`AdminUser`)
+- **Description:** Transitions opportunity status to `published` and sets `published_at = NOW()` if not previously set.
+- **Response `200 OK`:** Returns updated `Opportunity`.
+
+#### `POST /api/v1/admin/opportunities/{id}/archive`
+- **Auth:** Admin (`AdminUser`)
+- **Description:** Transitions opportunity status to `archived`, safely removing it from the public catalog.
+- **Response `200 OK`:** Returns updated `Opportunity`.
+
+#### `POST /api/v1/admin/opportunities/{id}/sources`
+- **Auth:** Admin (`AdminUser`)
+- **Request Body:** `CreateSourceRequest` (`source_type`, `canonical_url`, `source_title`, `source_publisher`, `verification_status`, `notes`)
+- **Response `201 Created`:** Returns created `OpportunitySource`.
+
+#### `POST /api/v1/admin/opportunities/{id}/evidence`
+- **Auth:** Admin (`AdminUser`)
+- **Request Body:** `CreateEvidenceRequest` (`source_id`, `eligibility_rule_id`, `verbatim_text`, `section_reference`, `confidence_level`)
+- **Response `201 Created`:** Returns created `RequirementEvidence`.
 
 ---
 

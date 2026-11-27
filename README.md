@@ -2,8 +2,8 @@
 
 > **Find the right opportunities. Prove your eligibility. Build a winning strategy.**
 
-**Status: Database Foundation & RLS Implemented (Prompt 03 Completed)**  
-*Notice: Repository foundation, monorepo structure, Next.js frontend, Rust backend scaffold, database migrations (0001–0004), least-privilege role model, and RLS policies are IMPLEMENTED and TESTED against PostgreSQL 16. Authentication (JWT verification middleware) remains scheduled for Prompt 04.*
+**Status: Opportunity Intelligence & Evidence Catalog Implemented (Prompt 05 Completed)**  
+*Notice: Repository foundation, monorepo structure, Next.js frontend, Rust backend scaffold, database migrations (0001–0005), least-privilege role model, RLS policies, authentication middleware, user profiles, and the evidence-backed opportunity catalog with public discovery and detail pages are IMPLEMENTED and TESTED against PostgreSQL 16 (all SQL suites pass) and Next.js 15 (`next build` exits 0). Native Rust compilation on Windows remains blocked by Windows Smart App Control (`os error 4551`).*
 
 ---
 
