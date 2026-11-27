@@ -67,6 +67,15 @@ pub async fn run_migrations(pool: &PgPool) -> Result<(), DbError> {
 /// The `is_local = true` flag guarantees that the identity setting is discarded
 /// automatically when the transaction commits or rolls back, preventing residual
 /// identity leakage across pooled connections.
+/// Applies transaction-local identity settings for PostgreSQL RLS.
+///
+/// 1. Switches local role to `authenticated`.
+/// 2. Sets `request.jwt.claim.sub` to the verified user's UUID with `is_local = true`.
+/// 3. Sets `request.jwt.claim.role` to `authenticated` with `is_local = true`.
+///
+/// The `is_local = true` flag guarantees that the identity setting is discarded
+/// automatically when the transaction commits or rolls back, preventing residual
+/// identity leakage across pooled connections.
 pub async fn set_transaction_identity(
     tx: &mut Transaction<'_, Postgres>,
     user_id: Uuid,
@@ -90,13 +99,25 @@ pub async fn set_transaction_identity(
             DbError::TransactionError
         })?;
 
+    // Explicitly set transaction-local role to authenticated (preventing admin marker inheritance)
+    sqlx::query("SELECT set_config('request.jwt.claim.role', 'authenticated', true)")
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "Failed to set transaction-local request.jwt.claim.role for authenticated user");
+            DbError::TransactionError
+        })?;
+
     Ok(())
 }
 
 /// Applies transaction-local role settings for anonymous public operations.
 ///
-/// Switches local role to `anon` within the transaction block.
-/// The setting is automatically discarded upon transaction commit or rollback.
+/// 1. Switches local role to `anon`.
+/// 2. Explicitly clears `request.jwt.claim.sub`.
+/// 3. Sets `request.jwt.claim.role` to `anon`.
+///
+/// The settings are automatically discarded upon transaction commit or rollback.
 pub async fn set_anonymous_transaction_identity(
     tx: &mut Transaction<'_, Postgres>,
 ) -> Result<(), DbError> {
@@ -108,25 +129,59 @@ pub async fn set_anonymous_transaction_identity(
             DbError::TransactionError
         })?;
 
+    sqlx::query("SELECT set_config('request.jwt.claim.sub', '', true)")
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "Failed to clear request.jwt.claim.sub in anon transaction");
+            DbError::TransactionError
+        })?;
+
+    sqlx::query("SELECT set_config('request.jwt.claim.role', 'anon', true)")
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "Failed to set request.jwt.claim.role to anon");
+            DbError::TransactionError
+        })?;
+
     Ok(())
 }
 
-/// Applies transaction-local admin identity settings.
+/// Applies transaction-local admin identity and privilege context.
 ///
-/// Sets `request.jwt.claim.sub` to the verified administrator's UUID with `is_local = true`.
-/// Does not switch role away from `hackforge_backend`, preserving administrative DML capabilities
-/// while maintaining audit traceability and guaranteeing that identity settings are discarded
-/// automatically on transaction commit or rollback.
+/// 1. Ensures the transaction role is `hackforge_backend`.
+/// 2. Sets `request.jwt.claim.sub` to the verified administrator's UUID with `is_local = true`.
+/// 3. Sets `request.jwt.claim.role` to `admin` with `is_local = true`.
+///
+/// Required by PostgreSQL RLS policy `admin_manage_*` via `public.is_admin_transaction()`.
+/// All settings are discarded automatically on transaction commit or rollback.
 pub async fn set_admin_transaction_identity(
     tx: &mut Transaction<'_, Postgres>,
     admin_user_id: Uuid,
 ) -> Result<(), DbError> {
+    sqlx::query("SET LOCAL ROLE hackforge_backend")
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "Failed to SET LOCAL ROLE hackforge_backend in admin transaction");
+            DbError::TransactionError
+        })?;
+
     sqlx::query("SELECT set_config('request.jwt.claim.sub', $1, true)")
         .bind(admin_user_id.to_string())
         .execute(&mut **tx)
         .await
         .map_err(|e| {
             tracing::error!(error = %e, "Failed to set transaction-local request.jwt.claim.sub for admin");
+            DbError::TransactionError
+        })?;
+
+    sqlx::query("SELECT set_config('request.jwt.claim.role', 'admin', true)")
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "Failed to set transaction-local request.jwt.claim.role for admin");
             DbError::TransactionError
         })?;
 

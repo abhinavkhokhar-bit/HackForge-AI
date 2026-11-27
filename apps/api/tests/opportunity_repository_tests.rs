@@ -405,3 +405,39 @@ async fn test_list_public_opportunities_excludes_cancelled_and_archived(pool: Pg
         .expect("Get archived failed");
     assert!(archived_detail.is_none(), "Archived opp must return None to public");
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn test_database_enforced_admin_write_boundary(pool: PgPool) {
+    let mut tx = pool.begin().await.unwrap();
+
+    // 1. Ordinary authenticated transaction attempts direct INSERT into opportunities
+    let user_id = Uuid::new_v4();
+    crate::db::set_transaction_identity(&mut tx, user_id).await.unwrap();
+
+    let rogue_insert = sqlx::query(
+        r#"
+        INSERT INTO public.opportunities (
+            id, slug, title, organization_name, short_description, full_description,
+            format, category, registration_start_at, submission_deadline_at, event_start_at, event_end_at, status
+        ) VALUES (
+            gen_random_uuid(), 'rogue-opp', 'Rogue', 'Org', 'Short', 'Full',
+            'online', 'hackathon', NOW(), NOW() + interval '1 day', NOW(), NOW() + interval '2 days', 'published'
+        )
+        "#,
+    )
+    .execute(&mut *tx)
+    .await;
+
+    assert!(rogue_insert.is_err(), "Ordinary authenticated transaction MUST be rejected by database RLS");
+
+    tx.rollback().await.unwrap();
+
+    // 2. Verified admin transaction succeeds under database-enforced admin RLS
+    let admin_id = Uuid::new_v4();
+    let req = sample_create_opportunity_request("Authorized Admin Challenge", OpportunityStatus::Active);
+    let created = opportunity_repo::admin_create_opportunity(&pool, admin_id, &req, "Lead Curator")
+        .await
+        .expect("Admin transaction must succeed under admin RLS policy");
+
+    assert_eq!(created.status, OpportunityStatus::Active);
+}

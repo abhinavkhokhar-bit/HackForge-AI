@@ -204,7 +204,10 @@ pub async fn get_opportunity_by_id_or_slug(
         DbError::TransactionError
     })?;
 
-    if !is_admin {
+    if is_admin {
+        let admin_id = current_user_id.unwrap_or_else(Uuid::new_v4);
+        set_admin_transaction_identity(&mut tx, admin_id).await?;
+    } else {
         set_anonymous_transaction_identity(&mut tx).await?;
     }
 

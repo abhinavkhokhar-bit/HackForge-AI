@@ -8,6 +8,10 @@
 
 BEGIN;
 
+-- Establish administrative transaction authorization context for database-enforced RLS
+SELECT set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000001', true);
+SELECT set_config('request.jwt.claim.role', 'admin', true);
+
 -- 1. Kiroween 2026: The Frankenstein Challenge
 INSERT INTO public.opportunities (
     id, slug, title, organization_name, short_description, full_description,

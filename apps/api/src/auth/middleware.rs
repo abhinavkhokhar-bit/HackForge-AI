@@ -141,6 +141,31 @@ mod tests {
         format!("Hello, user: {}", user.id)
     }
 
+    async fn admin_test_handler(AdminUser(user): AdminUser) -> String {
+        format!("Hello, admin: {}", user.id)
+    }
+
+    fn create_test_admin_token(sub: &str) -> String {
+        let now = chrono::Utc::now().timestamp();
+        let claims = json!({
+            "sub": sub,
+            "iss": TEST_ISSUER,
+            "aud": TEST_AUDIENCE,
+            "exp": now + 3600,
+            "email": "admin@hackforge.dev",
+            "role": "authenticated",
+            "app_metadata": {
+                "role": "admin"
+            }
+        });
+        encode(
+            &Header::default(),
+            &claims,
+            &EncodingKey::from_secret(TEST_SECRET.as_bytes()),
+        )
+        .unwrap()
+    }
+
     fn test_app() -> Router {
         let auth_service = Arc::new(AuthService::new_symmetric(
             TEST_SECRET,
@@ -148,9 +173,10 @@ mod tests {
             TEST_AUDIENCE,
         ));
 
-        let protected = Router::new().route("/protected", get(test_handler)).layer(
-            axum::middleware::from_fn_with_state(auth_service.clone(), require_auth),
-        );
+        let protected = Router::new()
+            .route("/protected", get(test_handler))
+            .route("/admin", get(admin_test_handler))
+            .layer(axum::middleware::from_fn_with_state(auth_service.clone(), require_auth));
 
         let public = Router::new().route("/public", get(|| async { "public" }));
 
@@ -254,5 +280,43 @@ mod tests {
         // Guaranteed to match legitimate token subject, not spoofed header!
         assert_eq!(body_str, format!("Hello, user: {legit_id}"));
         assert!(!body_str.contains(&spoofed_id));
+    }
+
+    #[tokio::test]
+    async fn test_admin_route_rejects_ordinary_user() {
+        let app = test_app();
+        let user_id = uuid::Uuid::new_v4().to_string();
+        let token = create_test_token(&user_id); // ordinary token without admin metadata
+
+        let req = Request::builder()
+            .uri("/admin")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+
+        let res = app.oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn test_admin_route_accepts_verified_admin_user() {
+        let app = test_app();
+        let admin_id = uuid::Uuid::new_v4().to_string();
+        let token = create_test_admin_token(&admin_id); // verified admin metadata
+
+        let req = Request::builder()
+            .uri("/admin")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+
+        let res = app.oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+
+        let body_bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body_str = String::from_utf8(body_bytes.to_vec()).unwrap();
+        assert_eq!(body_str, format!("Hello, admin: {admin_id}"));
     }
 }

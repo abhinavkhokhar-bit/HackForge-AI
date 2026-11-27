@@ -482,13 +482,67 @@ CREATE POLICY "Public evidence viewable for public opportunities" ON public.requ
           AND o.status IN ('published', 'active', 'submission_closed')
     ));
 
--- 2. User Profile Isolation
+-- 2. Database-Enforced Administrative Authorization (Migration 0006)
+-- Function for validating transaction-local admin context:
+CREATE OR REPLACE FUNCTION public.is_admin_transaction()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT 
+    NULLIF(current_setting('request.jwt.claim.sub', true), '') IS NOT NULL
+    AND current_setting('request.jwt.claim.role', true) IN ('admin', 'curator');
+$$;
+
+-- Administrative write policies requiring is_admin_transaction() == true:
+CREATE POLICY admin_manage_opportunities ON public.opportunities
+    FOR ALL TO hackforge_backend
+    USING (public.is_admin_transaction())
+    WITH CHECK (public.is_admin_transaction());
+
+CREATE POLICY backend_read_published_opportunities ON public.opportunities
+    FOR SELECT TO hackforge_backend
+    USING (status IN ('published', 'active', 'submission_closed'));
+
+CREATE POLICY admin_manage_sources ON public.opportunity_sources
+    FOR ALL TO hackforge_backend
+    USING (public.is_admin_transaction())
+    WITH CHECK (public.is_admin_transaction());
+
+CREATE POLICY backend_read_published_sources ON public.opportunity_sources
+    FOR SELECT TO hackforge_backend
+    USING (EXISTS (SELECT 1 FROM public.opportunities o WHERE o.id = opportunity_sources.opportunity_id AND o.status IN ('published', 'active', 'submission_closed')));
+
+CREATE POLICY admin_manage_rules ON public.eligibility_rules
+    FOR ALL TO hackforge_backend
+    USING (public.is_admin_transaction())
+    WITH CHECK (public.is_admin_transaction());
+
+CREATE POLICY backend_read_published_rules ON public.eligibility_rules
+    FOR SELECT TO hackforge_backend
+    USING (EXISTS (SELECT 1 FROM public.opportunities o WHERE o.id = eligibility_rules.opportunity_id AND o.status IN ('published', 'active', 'submission_closed')));
+
+CREATE POLICY admin_manage_evidence ON public.requirement_evidence
+    FOR ALL TO hackforge_backend
+    USING (public.is_admin_transaction())
+    WITH CHECK (public.is_admin_transaction());
+
+CREATE POLICY backend_read_published_evidence ON public.requirement_evidence
+    FOR SELECT TO hackforge_backend
+    USING (
+        (opportunity_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.opportunities o WHERE o.id = requirement_evidence.opportunity_id AND o.status IN ('published', 'active', 'submission_closed')))
+        OR (eligibility_rule_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.eligibility_rules r JOIN public.opportunities o ON o.id = r.opportunity_id WHERE r.id = requirement_evidence.eligibility_rule_id AND o.status IN ('published', 'active', 'submission_closed')))
+    );
+
+-- 3. User Profile Isolation
 CREATE POLICY "Users access own profile" ON public.user_profiles
     FOR ALL TO authenticated
     USING (user_id = public.current_user_id())
     WITH CHECK (user_id = public.current_user_id());
 
--- 3. Assessments & Matches
+-- 4. Assessments & Matches
 CREATE POLICY "Users access own assessments" ON public.eligibility_assessments
     FOR ALL TO authenticated
     USING (user_id = public.current_user_id())
