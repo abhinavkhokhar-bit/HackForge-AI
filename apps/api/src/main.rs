@@ -2,15 +2,9 @@
 //!
 //! Entry point for the HackForge AI backend service.
 
-mod auth;
-mod config;
-pub mod db;
-mod error;
-mod routes;
-
-use auth::AuthService;
-use config::AppConfig;
-use routes::create_router;
+use api::auth::AuthService;
+use api::config::AppConfig;
+use api::routes::create_router;
 use std::process::ExitCode;
 use std::sync::Arc;
 use tokio::signal;

@@ -5,6 +5,10 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[lib]
+name = "api"
+path = "src/lib.rs"
+
 [[bin]]
 name = "hackforge-api"
 path = "src/main.rs"

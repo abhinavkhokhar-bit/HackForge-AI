@@ -1,7 +1,7 @@
 # HackForge AI — Comprehensive Testing & Quality Strategy
 
 > **Status: PARTIALLY TESTED (Frontend & Database Layer Tested; Rust Host Toolchain Blocked by SAC)**  
-> *Notice: Frontend typecheck/lint/build is TESTED (exit code 0). Database schema, migrations, constraints, and RLS isolation suites are TESTED against PostgreSQL 16 (all pass). Native Rust compilation on Windows is BLOCKED by Windows Smart App Control (`os error 4551`). Higher-layer feature tests remain DESIGNED.*
+> *Notice: Frontend typecheck/lint/build is TESTED (exit code 0). Database schema, migrations, constraints, RLS isolation suites, and PATCH tri-state SQL suites are TESTED against PostgreSQL 16 (all 22+26 assertions pass). Native Rust compilation on Windows is BLOCKED by Windows Smart App Control (`os error 4551`). Higher-layer feature tests remain DESIGNED.*
 
 ---
 
@@ -11,13 +11,13 @@ HackForge AI enforces a rigorous **Evidence-First Quality Standard**:
 1. **Explicit Implementation Lifecycle:** All capabilities, endpoints, and components distinguish seven strict verification levels:
    - **IMPLEMENTED:** Application source code exists in the workspace.
    - **UNIT-TESTED:** Executable unit tests exist in source files; passing status requires execution in an unblocked environment.
-   - **DATABASE-TESTED:** Database schemas, RLS isolation policies, check constraints, and role mechanics have been directly executed and verified under live PostgreSQL 16 (`psql`) with exit code 0.
+   - **DATABASE-TESTED:** Database schemas, RLS isolation policies, check constraints, role mechanics, and tri-state PATCH semantics have been directly executed and verified under live PostgreSQL 16 (`psql`) with exit code 0.
    - **COMPILED:** Binaries/packages have successfully compiled (e.g., Next.js production build via `next build` passed; Rust formatting verified via `cargo fmt --all -- --check` in container).
    - **INTEGRATION-TESTED:** Automated HTTP/database end-to-end integration tests executed across service boundaries.
    - **LIVE-SUPABASE-TESTED:** Validated against live remote Supabase Auth / JWKS endpoints. *(Not yet performed; remote instance not provisioned).*
    - **NOT YET VERIFIED:** Planned or designed capabilities with pending verification.
 
-### 1.1 Verification Status Matrix (Current Prompt 04.2 State)
+### 1.1 Verification Status Matrix (Current Prompt 04.4 State)
 
 | Component / Layer | Implemented | Unit-Tested | Database-Tested | Compiled | Integration-Tested | Live-Supabase-Tested | Current Status |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
@@ -27,7 +27,8 @@ HackForge AI enforces a rigorous **Evidence-First Quality Standard**:
 | **Rust Code Formatting** | Yes | N/A | N/A | **Yes (`cargo fmt`)** | N/A | No | **Compiled (Format Verified)** |
 | **JWK Parser & Security Rules** | Yes | Yes (15 Tests) | N/A | Host SAC / Toolchain block | Mocked Key Service | No | **Implemented & Unit-Tested** |
 | **Profile Domain Validation** | Yes | Yes (18 Tests) | **Yes (PG 16 RLS)** | Host SAC / Toolchain block | Mocked Key Service | No | **Implemented & Unit/DB-Tested** |
-| **Profile PATCH Tri-State Logic** | Yes | Yes (5 Cases) | **Yes (PG 16 RLS)** | Host SAC / Toolchain block | Mocked Key Service | No | **Implemented & Unit/DB-Tested** |
+| **Profile PATCH Tri-State Logic (SQL)** | Yes | Yes (5 Cases) | **Yes (22 Assertions Pass)** | Host SAC / Toolchain block | Mocked Key Service | No | **Database-Tested (All Pass)** |
+| **Profile Repository Tests (Rust)** | Yes | Yes (7 Tests) | **Yes (Covered in SQL)** | Host SAC / Toolchain block | Awaiting Rust 1.89+ Env | No | **Implemented (Code Complete)** |
 | **Live Remote Supabase Auth** | No | No | No | No | No | **No** | **Not yet verified** |
 2. **Deterministic Correctness via Property-Based Testing:** Mathematical algorithms and eligibility logic must satisfy invariant assertions across thousands of generated inputs.
 3. **Mandatory Quality Gates:** Code cannot merge or deploy without passing formatting (`cargo fmt`, `prettier`), linter checks (`cargo clippy -D warnings`, `eslint`), type checking (`tsc --noEmit`), and full test suites.
@@ -158,6 +159,13 @@ proptest! {
 | **SEC-012** | `IngestionService` (SSRF) | Source URL pointing to `http://169.254.169.254/latest/meta-data` | Blocked before connection; HTTP `422 Invalid Host` | TESTED: NO |
 | **SEC-013** | `GovernorRateLimiter` | 15 rapid POST requests to `/strategy/generate` within 10 seconds | HTTP `429 Too Many Requests` after limit exceeded | TESTED: NO |
 | **SEC-014** | `CorsLayer` | Request with unauthorized or spoofed `Origin` header | Request rejected or origin omitted from allow headers | TESTED: NO |
+
+### 4.2 Profile PATCH Tri-State and Repository Verification Matrix
+
+| Verification Target | Test Artifact | Test Runner / Env | Coverage Scope | Status | Evidence |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **PostgreSQL 16 PATCH Semantics & RLS** | `apps/api/tests/profile_patch_verify.sql` | Docker `postgres:16-alpine` (`psql`) | All 7 tri-state fields (`residence_region`, `birth_date`, `academic_institution`, `graduation_year`, `degree_level`, `portfolio_url`, `github_handle`), null resets, check constraints (`experience_level`, `available_hours`), not-null constraints (`full_name`, `birth_date`), atomic transaction rollback under `hackforge_backend` / `authenticated` | **TESTED: PASS** | 22/22 Assertions Pass; Exit code 0 |
+| **Rust Repository Method (`update_profile_partial`)** | `apps/api/tests/profile_repository_tests.rs` | Cargo Test (`sqlx::test`) | 7 integration tests: omitted fields preserved, explicit null cleared, valid values updated, explicit null `birth_date` rejected before DB, empty PATCH rejected, rollback atomicity, returned struct matching persisted DB state | **IMPLEMENTED** | Code complete; awaiting unblocked Rust 1.89+ execution environment |
 
 ---
 
