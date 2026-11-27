@@ -32,7 +32,7 @@ pub async fn admin_create(
         .as_deref()
         .unwrap_or("Admin Curator");
 
-    let created = opportunity_repo::admin_create_opportunity(&pool, &payload, curator_name).await?;
+    let created = opportunity_repo::admin_create_opportunity(&pool, admin.0.id, &payload, curator_name).await?;
 
     Ok((StatusCode::CREATED, Json(created)))
 }
@@ -42,11 +42,11 @@ pub async fn admin_create(
 /// Transitions an opportunity to 'published' status, making it discoverable to the public catalog.
 pub async fn admin_publish(
     State(pool): State<PgPool>,
-    _admin: AdminUser,
+    admin: AdminUser,
     Path(opportunity_id): Path<Uuid>,
 ) -> Result<impl IntoResponse, ApiError> {
     let updated =
-        opportunity_repo::admin_set_status(&pool, opportunity_id, OpportunityStatus::Published)
+        opportunity_repo::admin_set_status(&pool, admin.0.id, opportunity_id, OpportunityStatus::Published)
             .await?;
 
     match updated {
@@ -60,11 +60,11 @@ pub async fn admin_publish(
 /// Transitions an opportunity to 'archived' status, safely removing it from the public catalog.
 pub async fn admin_archive(
     State(pool): State<PgPool>,
-    _admin: AdminUser,
+    admin: AdminUser,
     Path(opportunity_id): Path<Uuid>,
 ) -> Result<impl IntoResponse, ApiError> {
     let updated =
-        opportunity_repo::admin_set_status(&pool, opportunity_id, OpportunityStatus::Archived)
+        opportunity_repo::admin_set_status(&pool, admin.0.id, opportunity_id, OpportunityStatus::Archived)
             .await?;
 
     match updated {
@@ -78,7 +78,7 @@ pub async fn admin_archive(
 /// Attaches a verified official source record to an opportunity.
 pub async fn admin_add_source(
     State(pool): State<PgPool>,
-    _admin: AdminUser,
+    admin: AdminUser,
     Path(opportunity_id): Path<Uuid>,
     Json(payload): Json<CreateSourceRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
@@ -86,7 +86,7 @@ pub async fn admin_add_source(
         .validate()
         .map_err(|e| ApiError::Validation(e.to_string()))?;
 
-    let source = opportunity_repo::admin_add_source(&pool, opportunity_id, &payload).await?;
+    let source = opportunity_repo::admin_add_source(&pool, admin.0.id, opportunity_id, &payload).await?;
     Ok((StatusCode::CREATED, Json(source)))
 }
 
@@ -95,7 +95,7 @@ pub async fn admin_add_source(
 /// Attaches requirement evidence linking a rule or claim to an official source.
 pub async fn admin_add_evidence(
     State(pool): State<PgPool>,
-    _admin: AdminUser,
+    admin: AdminUser,
     Path(opportunity_id): Path<Uuid>,
     Json(payload): Json<CreateEvidenceRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
@@ -103,6 +103,6 @@ pub async fn admin_add_evidence(
         .validate()
         .map_err(|e| ApiError::Validation(e.to_string()))?;
 
-    let evidence = opportunity_repo::admin_add_evidence(&pool, opportunity_id, &payload).await?;
+    let evidence = opportunity_repo::admin_add_evidence(&pool, admin.0.id, opportunity_id, &payload).await?;
     Ok((StatusCode::CREATED, Json(evidence)))
 }

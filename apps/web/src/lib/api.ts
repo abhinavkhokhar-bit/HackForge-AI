@@ -138,6 +138,8 @@ export interface OpportunityListQuery {
   q?: string;
   category?: OpportunityCategory | "";
   format?: OpportunityFormat | "";
+  location?: string;
+  remote?: boolean;
   technology?: string;
   status?: string;
   page?: number;
@@ -253,6 +255,10 @@ export async function fetchOpportunities(
   if (query.q) url.searchParams.set("q", query.q.trim());
   if (query.category) url.searchParams.set("category", query.category);
   if (query.format) url.searchParams.set("format", query.format);
+  if (query.location) url.searchParams.set("location", query.location.trim());
+  if (query.remote !== undefined && query.remote !== null) {
+    url.searchParams.set("remote", query.remote ? "true" : "false");
+  }
   if (query.technology) url.searchParams.set("technology", query.technology.trim());
   if (query.status) url.searchParams.set("status", query.status);
   if (query.page) url.searchParams.set("page", query.page.toString());

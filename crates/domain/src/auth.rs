@@ -19,12 +19,11 @@ pub struct AuthenticatedUser {
 
 impl AuthenticatedUser {
     pub fn new(id: Uuid, email: Option<String>, role: String) -> Self {
-        let is_admin = role == "admin" || role == "service_role";
         Self {
             id,
             email,
             role,
-            is_admin,
+            is_admin: false,
         }
     }
 

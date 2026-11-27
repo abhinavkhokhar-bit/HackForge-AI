@@ -58,11 +58,17 @@
 - **Auth:** Public (optional Bearer token to include saved status and match scores)
 - **Query Parameters:**
   - `page`: integer (default: 1, min: 1)
-  - `page_size`: integer (default: 20, max: 100)
-  - `query`: string (search term across title and organization)
+  - `per_page`: integer (default: 20, min: 1, max: 100)
+  - `q`: string (search term across title, organization, and short description)
+  - `category`: `hackathon` | `competition` | `fellowship` | `grant` | `developer_program` | `internship` | `other`
   - `format`: `online` | `in_person` | `hybrid`
-  - `status`: `active` | `upcoming` | `all` (default: `active`)
-  - `sort_by`: `deadline_asc` | `prize_desc` | `relevance` (default: `deadline_asc`)
+  - `location`: string (partial match on `location_city` or `location_country_code`)
+  - `remote`: boolean (`true` filters for `online` or `hybrid`; `false` filters for `in_person`)
+  - `technology`: string (matches items within `technologies` text array)
+  - `status`: `published` | `active` | `submission_closed` (public catalog rejects draft, cancelled, archived)
+  - `sort`: `deadline_asc` | `deadline_desc` | `prize_desc` | `newest` | `featured` (default: `deadline_asc`)
+  - `deadline_before`: RFC 3339 timestamp
+  - `deadline_after`: RFC 3339 timestamp
 - **Response `200 OK`:**
 ```json
 {

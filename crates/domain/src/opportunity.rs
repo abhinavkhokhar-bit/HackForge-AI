@@ -422,6 +422,7 @@ pub struct OpportunityListQuery {
     pub category: Option<OpportunityCategory>,
     pub format: Option<OpportunityFormat>,
     pub location: Option<String>,
+    pub remote: Option<bool>,
     pub status: Option<OpportunityStatus>,
     pub technology: Option<String>,
     pub deadline_before: Option<DateTime<Utc>>,

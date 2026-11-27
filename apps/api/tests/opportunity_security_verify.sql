@@ -15,18 +15,60 @@ DO $$
 DECLARE
     v_draft_opp_id UUID := '00000000-0000-4000-8000-000000000099';
     v_public_opp_id UUID := 'c1f7b779-1bf4-4f68-98e3-0d5b4528148e';
+    v_cancelled_opp_id UUID := '00000000-0000-4000-8000-000000000091';
+    v_archived_opp_id UUID := '00000000-0000-4000-8000-000000000092';
+    v_cancelled_source_id UUID := '00000000-0000-4000-8000-000000000081';
+    v_archived_source_id UUID := '00000000-0000-4000-8000-000000000082';
+    v_cancelled_rule_id UUID := '00000000-0000-4000-8000-000000000061';
+    v_archived_rule_id UUID := '00000000-0000-4000-8000-000000000062';
+    v_cancelled_evidence_id UUID := '00000000-0000-4000-8000-000000000071';
+    v_archived_evidence_id UUID := '00000000-0000-4000-8000-000000000072';
+    v_admin_id UUID := '99999999-9999-4999-8999-999999999999';
     v_user_a UUID := '11111111-1111-4111-8111-111111111111';
     v_user_b UUID := '22222222-2222-4222-8222-222222222222';
     v_count INT;
 BEGIN
     RAISE NOTICE '=== STARTING OPPORTUNITY SECURITY & RLS VERIFICATION ===';
 
-    -- Test auth users must exist in auth.users (provisioned by test harness / auth schema)
+    -- 0. Provision temporary cancelled and archived test fixtures
+    INSERT INTO public.opportunities (
+        id, slug, title, organization_name, short_description, full_description,
+        format, category, registration_start_at, submission_deadline_at, event_start_at, event_end_at, status
+    ) VALUES 
+    (
+        v_cancelled_opp_id, 'test-cancelled-canary', 'Cancelled Canary', 'Test Org', 'Short desc', 'Full desc',
+        'online', 'hackathon', NOW(), NOW() + interval '1 day', NOW(), NOW() + interval '2 days', 'cancelled'
+    ),
+    (
+        v_archived_opp_id, 'test-archived-canary', 'Archived Canary', 'Test Org', 'Short desc', 'Full desc',
+        'online', 'hackathon', NOW(), NOW() + interval '1 day', NOW(), NOW() + interval '2 days', 'archived'
+    ) ON CONFLICT (id) DO NOTHING;
+
+    INSERT INTO public.opportunity_sources (
+        id, opportunity_id, source_type, canonical_url, source_title
+    ) VALUES 
+    (v_cancelled_source_id, v_cancelled_opp_id, 'official_rules', 'https://example.com/cancelled-rules', 'Cancelled Rules'),
+    (v_archived_source_id, v_archived_opp_id, 'official_rules', 'https://example.com/archived-rules', 'Archived Rules')
+    ON CONFLICT (id) DO NOTHING;
+
+    INSERT INTO public.eligibility_rules (
+        id, opportunity_id, rule_category, rule_operator, expected_value, is_mandatory, description
+    ) VALUES 
+    (v_cancelled_rule_id, v_cancelled_opp_id, 'team_size', 'between', '{"min": 1, "max": 4}'::jsonb, TRUE, 'Cancelled canary rule'),
+    (v_archived_rule_id, v_archived_opp_id, 'team_size', 'between', '{"min": 1, "max": 4}'::jsonb, TRUE, 'Archived canary rule')
+    ON CONFLICT (id) DO NOTHING;
+
+    INSERT INTO public.requirement_evidence (
+        id, eligibility_rule_id, source_id, opportunity_id, verbatim_text, confidence_level
+    ) VALUES 
+    (v_cancelled_evidence_id, v_cancelled_rule_id, v_cancelled_source_id, v_cancelled_opp_id, 'Cancelled verbatim evidence text.', 'high'),
+    (v_archived_evidence_id, v_archived_rule_id, v_archived_source_id, v_archived_opp_id, 'Archived verbatim evidence text.', 'high')
+    ON CONFLICT (id) DO NOTHING;
 
     -- --------------------------------------------------------------------------
-    -- TEST 1: Anonymous User Public Visibility
+    -- TEST 1: Anonymous User Public Visibility & Private Status Concealment
     -- --------------------------------------------------------------------------
-    RAISE NOTICE '--- TEST 1: Anonymous User Public Visibility ---';
+    RAISE NOTICE '--- TEST 1: Anonymous User Public Visibility & Status Concealment ---';
 
     -- 1.1 Anonymous can read published/active opportunities
     SET LOCAL ROLE anon;
@@ -43,26 +85,40 @@ BEGIN
     END IF;
     RAISE NOTICE 'TEST PASSED: Anon user cannot read draft opportunity (RLS active)';
 
-    -- 1.3 Anonymous can read sources belonging to public opportunity
+    -- 1.3 Anonymous CANNOT read cancelled opportunities
+    SELECT COUNT(*) INTO v_count FROM public.opportunities WHERE id = v_cancelled_opp_id;
+    IF v_count <> 0 THEN
+        RAISE EXCEPTION 'TEST FAILED: Anon user was able to read cancelled opportunity';
+    END IF;
+    RAISE NOTICE 'TEST PASSED: Anon user cannot read cancelled opportunity (RLS active)';
+
+    -- 1.4 Anonymous CANNOT read archived opportunities
+    SELECT COUNT(*) INTO v_count FROM public.opportunities WHERE id = v_archived_opp_id;
+    IF v_count <> 0 THEN
+        RAISE EXCEPTION 'TEST FAILED: Anon user was able to read archived opportunity';
+    END IF;
+    RAISE NOTICE 'TEST PASSED: Anon user cannot read archived opportunity (RLS active)';
+
+    -- 1.5 Anonymous can read sources belonging to public opportunity
     SELECT COUNT(*) INTO v_count FROM public.opportunity_sources WHERE opportunity_id = v_public_opp_id;
     IF v_count = 0 THEN
         RAISE EXCEPTION 'TEST FAILED: Anon user could not read sources of public opportunity';
     END IF;
     RAISE NOTICE 'TEST PASSED: Anon user can read sources of public opportunity';
 
-    -- 1.4 Anonymous CANNOT read sources belonging to draft opportunity
-    SELECT COUNT(*) INTO v_count FROM public.opportunity_sources WHERE opportunity_id = v_draft_opp_id;
+    -- 1.6 Anonymous CANNOT read sources belonging to draft, cancelled, or archived opportunities
+    SELECT COUNT(*) INTO v_count FROM public.opportunity_sources WHERE opportunity_id IN (v_draft_opp_id, v_cancelled_opp_id, v_archived_opp_id);
     IF v_count <> 0 THEN
-        RAISE EXCEPTION 'TEST FAILED: Anon user read sources of draft opportunity';
+        RAISE EXCEPTION 'TEST FAILED: Anon user read sources of non-public opportunity';
     END IF;
-    RAISE NOTICE 'TEST PASSED: Anon user cannot read sources of draft opportunity';
+    RAISE NOTICE 'TEST PASSED: Anon user cannot read sources of draft/cancelled/archived opportunities';
 
-    -- 1.5 Anonymous CANNOT read evidence belonging to draft opportunity
-    SELECT COUNT(*) INTO v_count FROM public.requirement_evidence WHERE opportunity_id = v_draft_opp_id;
+    -- 1.7 Anonymous CANNOT read evidence belonging to draft, cancelled, or archived opportunities
+    SELECT COUNT(*) INTO v_count FROM public.requirement_evidence WHERE opportunity_id IN (v_draft_opp_id, v_cancelled_opp_id, v_archived_opp_id);
     IF v_count <> 0 THEN
-        RAISE EXCEPTION 'TEST FAILED: Anon user read evidence of draft opportunity';
+        RAISE EXCEPTION 'TEST FAILED: Anon user read evidence of non-public opportunity';
     END IF;
-    RAISE NOTICE 'TEST PASSED: Anon user cannot read evidence of draft opportunity';
+    RAISE NOTICE 'TEST PASSED: Anon user cannot read evidence of draft/cancelled/archived opportunities';
 
     -- Reset role to backend
     RESET ROLE;
@@ -235,6 +291,35 @@ BEGIN
     EXCEPTION WHEN check_violation THEN
         RAISE NOTICE 'TEST PASSED: Invalid status rejected by check constraint';
     END;
+
+    -- --------------------------------------------------------------------------
+    -- TEST 5: Admin Transaction Identity Isolation & Least Privilege
+    -- --------------------------------------------------------------------------
+    RAISE NOTICE '--- TEST 5: Admin Transaction Identity & Privilege ---';
+
+    -- 5.1 Admin transaction-local identity setting
+    PERFORM set_config('request.jwt.claim.sub', v_admin_id::text, true);
+    IF current_setting('request.jwt.claim.sub', true) <> v_admin_id::text THEN
+        RAISE EXCEPTION 'TEST FAILED: Admin identity claim not set in transaction context';
+    END IF;
+    RAISE NOTICE 'TEST PASSED: Admin identity claim successfully set in transaction context';
+
+    -- 5.2 hackforge_backend retains DML authority under RLS policy
+    UPDATE public.opportunities 
+    SET short_description = 'Updated by admin in transaction' 
+    WHERE id = v_public_opp_id;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    IF v_count <> 1 THEN
+        RAISE EXCEPTION 'TEST FAILED: hackforge_backend failed to update opportunity under admin policy';
+    END IF;
+    RAISE NOTICE 'TEST PASSED: hackforge_backend maintains administrative DML under RLS';
+
+    -- Clean up test canary fixtures
+    DELETE FROM public.requirement_evidence WHERE id IN (v_cancelled_evidence_id, v_archived_evidence_id);
+    DELETE FROM public.eligibility_rules WHERE id IN (v_cancelled_rule_id, v_archived_rule_id);
+    DELETE FROM public.opportunity_sources WHERE id IN (v_cancelled_source_id, v_archived_source_id);
+    DELETE FROM public.opportunities WHERE id IN (v_cancelled_opp_id, v_archived_opp_id);
+    RAISE NOTICE 'TEST PASSED: Canary test fixtures successfully cleaned up';
 
     RAISE NOTICE '=== ALL OPPORTUNITY SECURITY & RLS VERIFICATION TESTS PASSED ===';
 END $$;

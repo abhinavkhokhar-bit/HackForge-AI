@@ -1,6 +1,9 @@
 //! PostgreSQL repository for opportunities, sources, requirement evidence, and saved bookmarks.
 
-use super::{set_anonymous_transaction_identity, set_transaction_identity, DbError};
+use super::{
+    set_admin_transaction_identity, set_anonymous_transaction_identity, set_transaction_identity,
+    DbError,
+};
 use chrono::{DateTime, Utc};
 use domain::{
     CreateEvidenceRequest, CreateOpportunityRequest, CreateSourceRequest, Opportunity,
@@ -43,6 +46,8 @@ pub async fn list_public_opportunities(
     let format_str = query.format.map(|f| f.as_str().to_string());
     let search_term = query.q.as_ref().map(|q| format!("%{}%", q.trim()));
     let technology_term = query.technology.as_ref().map(|t| t.trim().to_string());
+    let location_term = query.location.as_ref().map(|l| format!("%{}%", l.trim()));
+    let remote_filter = query.remote;
 
     // 1. Fetch total count
     let count_row = sqlx::query(
@@ -57,6 +62,12 @@ pub async fn list_public_opportunities(
           AND ($6::TEXT IS NULL OR $6 = ANY(o.technologies))
           AND ($7::TIMESTAMPTZ IS NULL OR o.submission_deadline_at <= $7)
           AND ($8::TIMESTAMPTZ IS NULL OR o.submission_deadline_at >= $8)
+          AND ($9::TEXT IS NULL OR (o.location_city ILIKE $9 OR o.location_country_code ILIKE $9))
+          AND (
+              $10::BOOLEAN IS NULL 
+              OR ($10 = TRUE AND o.format IN ('online', 'hybrid'))
+              OR ($10 = FALSE AND o.format = 'in_person')
+          )
         "#,
     )
     .bind(&permitted_statuses)
@@ -67,6 +78,8 @@ pub async fn list_public_opportunities(
     .bind(&technology_term)
     .bind(query.deadline_before)
     .bind(query.deadline_after)
+    .bind(&location_term)
+    .bind(remote_filter)
     .fetch_one(&mut *tx)
     .await
     .map_err(|e| {
@@ -109,8 +122,14 @@ pub async fn list_public_opportunities(
           AND ($6::TEXT IS NULL OR $6 = ANY(o.technologies))
           AND ($7::TIMESTAMPTZ IS NULL OR o.submission_deadline_at <= $7)
           AND ($8::TIMESTAMPTZ IS NULL OR o.submission_deadline_at >= $8)
+          AND ($10::TEXT IS NULL OR (o.location_city ILIKE $10 OR o.location_country_code ILIKE $10))
+          AND (
+              $11::BOOLEAN IS NULL 
+              OR ($11 = TRUE AND o.format IN ('online', 'hybrid'))
+              OR ($11 = FALSE AND o.format = 'in_person')
+          )
         ORDER BY {order_clause}
-        LIMIT $10 OFFSET $11
+        LIMIT $12 OFFSET $13
         "#
     );
 
@@ -124,6 +143,8 @@ pub async fn list_public_opportunities(
         .bind(query.deadline_before)
         .bind(query.deadline_after)
         .bind(current_user_id)
+        .bind(&location_term)
+        .bind(remote_filter)
         .bind(limit)
         .bind(offset)
         .fetch_all(&mut *tx)
@@ -548,9 +569,17 @@ pub async fn list_saved_opportunities(
 /// Administrative operation to create a new opportunity record.
 pub async fn admin_create_opportunity(
     pool: &PgPool,
+    admin_user_id: Uuid,
     req: &CreateOpportunityRequest,
     curator_name: &str,
 ) -> Result<Opportunity, DbError> {
+    let mut tx = pool.begin().await.map_err(|e| {
+        tracing::error!(error = %e, "Failed to start transaction for admin_create_opportunity");
+        DbError::TransactionError
+    })?;
+
+    set_admin_transaction_identity(&mut tx, admin_user_id).await?;
+
     let id = Uuid::new_v4();
     let slug = req.generate_slug();
     let status = req.status.unwrap_or(OpportunityStatus::Draft);
@@ -608,11 +637,16 @@ pub async fn admin_create_opportunity(
     .bind(published_at)
     .bind(now)
     .bind(now)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await
     .map_err(|e| {
         tracing::error!(error = %e, "Failed to create opportunity in database");
         DbError::QueryError
+    })?;
+
+    tx.commit().await.map_err(|e| {
+        tracing::error!(error = %e, "Failed to commit admin_create_opportunity transaction");
+        DbError::TransactionError
     })?;
 
     let format_raw: String = row.try_get("format").unwrap_or_default();
@@ -654,9 +688,17 @@ pub async fn admin_create_opportunity(
 /// Administrative operation to update status (publish or archive).
 pub async fn admin_set_status(
     pool: &PgPool,
+    admin_user_id: Uuid,
     id: Uuid,
     status: OpportunityStatus,
 ) -> Result<Option<Opportunity>, DbError> {
+    let mut tx = pool.begin().await.map_err(|e| {
+        tracing::error!(error = %e, "Failed to start transaction for admin_set_status");
+        DbError::TransactionError
+    })?;
+
+    set_admin_transaction_identity(&mut tx, admin_user_id).await?;
+
     let now = Utc::now();
     let is_pub = status.is_publicly_visible();
 
@@ -683,7 +725,7 @@ pub async fn admin_set_status(
     .bind(status.as_str())
     .bind(is_pub)
     .bind(now)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(|e| {
         tracing::error!(error = %e, "Failed to update opportunity status");
@@ -694,6 +736,11 @@ pub async fn admin_set_status(
         Some(r) => r,
         None => return Ok(None),
     };
+
+    tx.commit().await.map_err(|e| {
+        tracing::error!(error = %e, "Failed to commit admin_set_status transaction");
+        DbError::TransactionError
+    })?;
 
     let format_raw: String = row.try_get("format").unwrap_or_default();
     let category_raw: String = row.try_get("category").unwrap_or_default();
@@ -734,9 +781,17 @@ pub async fn admin_set_status(
 /// Administrative operation to attach an official source to an opportunity.
 pub async fn admin_add_source(
     pool: &PgPool,
+    admin_user_id: Uuid,
     opportunity_id: Uuid,
     req: &CreateSourceRequest,
 ) -> Result<OpportunitySource, DbError> {
+    let mut tx = pool.begin().await.map_err(|e| {
+        tracing::error!(error = %e, "Failed to start transaction for admin_add_source");
+        DbError::TransactionError
+    })?;
+
+    set_admin_transaction_identity(&mut tx, admin_user_id).await?;
+
     let id = Uuid::new_v4();
     let v_status = req.verification_status.unwrap_or(SourceVerificationStatus::Verified);
     let now = Utc::now();
@@ -760,11 +815,16 @@ pub async fn admin_add_source(
     .bind(now)
     .bind(v_status.as_str())
     .bind(&req.notes)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await
     .map_err(|e| {
         tracing::error!(error = %e, "Failed to insert opportunity source");
         DbError::QueryError
+    })?;
+
+    tx.commit().await.map_err(|e| {
+        tracing::error!(error = %e, "Failed to commit admin_add_source transaction");
+        DbError::TransactionError
     })?;
 
     let st_raw: String = row.try_get("source_type").unwrap_or_default();
@@ -788,9 +848,17 @@ pub async fn admin_add_source(
 /// Administrative operation to attach requirement evidence.
 pub async fn admin_add_evidence(
     pool: &PgPool,
+    admin_user_id: Uuid,
     opportunity_id: Uuid,
     req: &CreateEvidenceRequest,
 ) -> Result<RequirementEvidence, DbError> {
+    let mut tx = pool.begin().await.map_err(|e| {
+        tracing::error!(error = %e, "Failed to start transaction for admin_add_evidence");
+        DbError::TransactionError
+    })?;
+
+    set_admin_transaction_identity(&mut tx, admin_user_id).await?;
+
     let id = Uuid::new_v4();
     let conf = req.confidence_level.clone().unwrap_or_else(|| "high".to_string());
     let now = Utc::now();
@@ -813,11 +881,16 @@ pub async fn admin_add_evidence(
     .bind(&req.section_reference)
     .bind(conf)
     .bind(now)
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await
     .map_err(|e| {
         tracing::error!(error = %e, "Failed to insert requirement evidence");
         DbError::QueryError
+    })?;
+
+    tx.commit().await.map_err(|e| {
+        tracing::error!(error = %e, "Failed to commit admin_add_evidence transaction");
+        DbError::TransactionError
     })?;
 
     Ok(RequirementEvidence {

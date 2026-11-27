@@ -189,6 +189,10 @@ impl AuthService {
 
         let role = claims.role.unwrap_or_else(|| "authenticated".to_string());
 
+        // Strict application admin derivation:
+        // ONLY server-controlled signed app_metadata may grant administrative privileges.
+        // - user_metadata is user-editable and strictly ignored for authorization.
+        // - database role (claims.role) or 'service_role' machine tokens do NOT confer human admin authority.
         let is_admin = claims
             .app_metadata
             .get("role")
@@ -200,9 +204,7 @@ impl AuthService {
                 .and_then(|r| r.as_array())
                 .map_or(false, |arr| {
                     arr.iter().any(|v| v.as_str() == Some("admin") || v.as_str() == Some("curator"))
-                })
-            || claims.role.as_deref() == Some("service_role")
-            || claims.role.as_deref() == Some("admin");
+                });
 
         Ok(AuthenticatedUser::new(user_id, claims.email, role).with_admin(is_admin))
     }
@@ -399,5 +401,76 @@ mod tests {
             service.verify_token("not.a.token").await.unwrap_err(),
             AuthError::MalformedToken
         ));
+    }
+
+    fn create_test_token_with_metadata(
+        sub: &str,
+        role: &str,
+        app_metadata: serde_json::Value,
+        user_metadata: serde_json::Value,
+    ) -> String {
+        let now = chrono::Utc::now().timestamp();
+        let claims = json!({
+            "sub": sub,
+            "iss": TEST_ISSUER,
+            "aud": TEST_AUDIENCE,
+            "exp": now + 3600,
+            "nbf": now - 10,
+            "email": "test@hackforge.dev",
+            "role": role,
+            "app_metadata": app_metadata,
+            "user_metadata": user_metadata
+        });
+
+        let mut header = Header::new(Algorithm::HS256);
+        header.kid = Some("test-kid".to_string());
+
+        encode(
+            &header,
+            &claims,
+            &EncodingKey::from_secret(TEST_SECRET.as_bytes()),
+        )
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn test_admin_authorization_claims_strictness() {
+        let service = AuthService::new_symmetric(TEST_SECRET, TEST_ISSUER, TEST_AUDIENCE);
+        let uid = Uuid::new_v4().to_string();
+
+        // 1. Valid admin via app_metadata.role == "admin"
+        let t1 = create_test_token_with_metadata(&uid, "authenticated", json!({"role": "admin"}), json!({}));
+        let u1 = service.verify_token(&t1).await.unwrap();
+        assert!(u1.is_admin);
+
+        // 2. Valid curator via app_metadata.role == "curator"
+        let t2 = create_test_token_with_metadata(&uid, "authenticated", json!({"role": "curator"}), json!({}));
+        let u2 = service.verify_token(&t2).await.unwrap();
+        assert!(u2.is_admin);
+
+        // 3. Valid admin via app_metadata.roles array containing "admin"
+        let t3 = create_test_token_with_metadata(&uid, "authenticated", json!({"roles": ["developer", "admin"]}), json!({}));
+        let u3 = service.verify_token(&t3).await.unwrap();
+        assert!(u3.is_admin);
+
+        // 4. User-editable user_metadata with "role": "admin" MUST NOT grant admin
+        let t4 = create_test_token_with_metadata(&uid, "authenticated", json!({}), json!({"role": "admin"}));
+        let u4 = service.verify_token(&t4).await.unwrap();
+        assert!(!u4.is_admin, "user_metadata MUST NEVER grant admin access");
+
+        // 5. Database role == "service_role" MUST NOT grant application admin access
+        let t5 = create_test_token_with_metadata(&uid, "service_role", json!({}), json!({}));
+        let u5 = service.verify_token(&t5).await.unwrap();
+        assert!(!u5.is_admin, "service_role database role MUST NOT grant application admin");
+
+        // 6. Database role == "admin" MUST NOT grant application admin access
+        let t6 = create_test_token_with_metadata(&uid, "admin", json!({}), json!({}));
+        let u6 = service.verify_token(&t6).await.unwrap();
+        assert!(!u6.is_admin, "generic database role MUST NOT grant application admin");
+
+        // 7. Ordinary user without admin claims
+        let t7 = create_test_token_with_metadata(&uid, "authenticated", json!({}), json!({}));
+        let u7 = service.verify_token(&t7).await.unwrap();
+        assert!(!u7.is_admin);
     }
 }

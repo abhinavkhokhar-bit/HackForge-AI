@@ -107,6 +107,21 @@ To establish a genuine security boundary at the database layer:
 4. **Transaction-Local Isolation (`is_local = true`):** The third argument to `set_config` is strictly set to `true`. This guarantees the setting is transaction-local. When the transaction commits or rolls back, PostgreSQL automatically clears the variable, eliminating connection pool identity contamination.
 5. **Verified Identity Origin:** The identity value passed to `set_config` **must strictly originate from the verified `sub` claim of the validated JWT**. Client-supplied parameters or request body IDs are never accepted as proof of identity.
 
+#### 3.2.3 Administrative Authorization & Database Transaction Scoping
+1. **Server-Controlled Claim Extraction:**
+   Administrative authorization is strictly derived from server-managed Supabase `app_metadata` (`raw_app_meta_data` in `auth.users`).
+   - Specifically: `app_metadata.role == "admin" | "curator"` or `app_metadata.roles` array containing `"admin" | "curator"`.
+   - **User-Editable Metadata Rejection:** End-user editable `user_metadata` (`raw_user_meta_data`) can be mutated via client GoTrue `updateUser()` calls and is **never** checked or trusted for privilege escalation.
+   - **Database Role & Service Role Rejection:** Tokens with `role == "service_role"` or `role == "admin"` do not grant human administrative rights; human administrative authority requires explicit user attribution through signed `app_metadata`.
+2. **Administrative Database Call Path:**
+   `HTTP Request -> require_auth -> AdminUser extractor -> handler -> repository -> pool.begin() -> set_admin_transaction_identity(tx, admin_id) -> DML -> commit`.
+   Admin operations execute within dedicated database transactions with transaction-local audit context (`SELECT set_config('request.jwt.claim.sub', $1, true)`). The connection role remains `hackforge_backend`, preserving DML privileges under administrative RLS policies while ensuring that the identity is cleared upon commit or rollback.
+3. **Private Opportunity Status Concealment:**
+   Opportunities with statuses `draft`, `cancelled`, and `archived` are concealed from public discovery via dual defense:
+   - Application layer: Public queries filter `status = ANY(['published', 'active', 'submission_closed'])`.
+   - Database layer: Anonymous sessions run under `SET LOCAL ROLE anon`, triggering PostgreSQL RLS policies that evaluate `status IN ('published', 'active', 'submission_closed')`.
+   - Child tables (`opportunity_sources`, `requirement_evidence`) join with parent `opportunities` in RLS policies to evaluate parent status, ensuring that child sources and requirement evidence of draft, cancelled, or archived opportunities can never leak to anonymous consumers.
+
 ---
 
 ### 3.3 CORS Configuration & Preview-Origin Handling

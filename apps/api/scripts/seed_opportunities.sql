@@ -223,6 +223,33 @@ INSERT INTO public.opportunity_sources (
     'Rules governing track eligibility, submission criteria, and prize allocation.'
 ) ON CONFLICT (id) DO NOTHING;
 
+INSERT INTO public.eligibility_rules (
+    id, opportunity_id, rule_category, rule_operator, expected_value,
+    is_mandatory, description
+) VALUES (
+    'd4e12345-6789-4000-8000-111122223333',
+    'e3f9d991-3da6-408a-b005-2f7d6740360a',
+    'team_size',
+    'between',
+    '{"min": 1, "max": 5}'::jsonb,
+    TRUE,
+    'Teams must consist of 1 to 5 individuals.'
+) ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.requirement_evidence (
+    id, eligibility_rule_id, source_id, opportunity_id, verbatim_text,
+    section_reference, confidence_level, verified_at
+) VALUES (
+    'd4e54321-9876-4000-8000-333322221111',
+    'd4e12345-6789-4000-8000-111122223333',
+    'b5c87614-ea82-4149-c287-d3c3e19c036c',
+    'e3f9d991-3da6-408a-b005-2f7d6740360a',
+    'Participants may enter the competition either individually or as part of a team of up to five (5) members. Each participant may only be a member of one team per track.',
+    'Official Terms - Section 2.1 (Eligibility & Team Formation)',
+    'high',
+    NOW()
+) ON CONFLICT (id) DO NOTHING;
+
 
 -- 4. Mozilla Technology Fund Grant 2026
 INSERT INTO public.opportunities (
@@ -275,6 +302,33 @@ INSERT INTO public.opportunity_sources (
     NOW(),
     'verified',
     'Application guidelines, funding amounts, and project milestones.'
+) ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.eligibility_rules (
+    id, opportunity_id, rule_category, rule_operator, expected_value,
+    is_mandatory, description
+) VALUES (
+    'e5f12345-6789-4000-8000-444455556666',
+    'f4a0ea02-4eb7-419b-c116-3a8e7851471b',
+    'custom',
+    'in_set',
+    '{"allowed_licenses": ["MIT", "Apache-2.0", "GPL-3.0", "MPL-2.0"]}'::jsonb,
+    TRUE,
+    'Funded projects must be released under an OSI-approved open source license.'
+) ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.requirement_evidence (
+    id, eligibility_rule_id, source_id, opportunity_id, verbatim_text,
+    section_reference, confidence_level, verified_at
+) VALUES (
+    'e5f54321-9876-4000-8000-666655554444',
+    'e5f12345-6789-4000-8000-444455556666',
+    'c6d98725-fb93-4250-d398-e4d4f20d147d',
+    'f4a0ea02-4eb7-419b-c116-3a8e7851471b',
+    'All software, models, and tooling developed under the Mozilla Technology Fund must be licensed under an OSI-approved open source license or open content license.',
+    'MTF Call for Proposals - Open Source Licensing Requirements',
+    'high',
+    NOW()
 ) ON CONFLICT (id) DO NOTHING;
 
 
