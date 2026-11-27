@@ -231,7 +231,7 @@ CREATE TABLE public.opportunities (
     event_start_at TIMESTAMPTZ NOT NULL,
     event_end_at TIMESTAMPTZ NOT NULL,
     is_featured BOOLEAN NOT NULL DEFAULT FALSE,
-    status TEXT NOT NULL CHECK (status IN ('draft', 'published', 'active', 'submission_closed', 'archived')),
+    status TEXT NOT NULL CHECK (status IN ('draft', 'published', 'active', 'submission_closed', 'archived', 'cancelled')),
     verified_at TIMESTAMPTZ,
     verified_by TEXT,
     confidence_score NUMERIC(3, 2) NOT NULL DEFAULT 1.00 CHECK (confidence_score >= 0.0 AND confidence_score <= 1.0),
@@ -246,6 +246,22 @@ CREATE INDEX idx_opportunities_prize ON public.opportunities(total_prize_pool_us
 ALTER TABLE public.opportunities ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.opportunities FORCE ROW LEVEL SECURITY;
 ```
+
+#### 4.2.1 Canonical Opportunity Status Model
+
+HackForge AI enforces a closed, six-state lifecycle for all opportunities:
+
+| Status | Public catalog visible? | Public detail visible? | Public child evidence visible? | Semantic Definition & Privacy Boundary |
+| :--- | :--- | :--- | :--- | :--- |
+| `draft` | **No** | **No** | **No** | Internal curator staging. Never exposed to public or competitors. |
+| `published` | **Yes** | **Yes** | **Yes** | Formally published event; announced or upcoming; open for discovery. |
+| `active` | **Yes** | **Yes** | **Yes** | Live event with active registrations and open submissions. |
+| `submission_closed` | **Yes** | **Yes** | **Yes** | Submission deadline passed / under judging. Catalog, rubrics, and criteria remain visible as reference benchmarks. |
+| `cancelled` | **No** | **No** | **No** | Disqualified or cancelled events. Strictly suppressed from public discovery. |
+| `archived` | **No** | **No** | **No** | Deprecated, stale, or retracted opportunities. Concealed from public view to prevent competitor reliance on outdated terms. |
+
+> [!IMPORTANT]
+> **Privacy Invariant:** `draft`, `cancelled`, and `archived` opportunities are NEVER publicly visible through the public catalog, detail routes, or linked sources/evidence. RLS policies and application queries enforce identical fail-closed suppression.
 
 ### 4.3 `opportunity_sources`
 - **Purpose:** Official canonical URLs, rulebooks, terms of service, and announcements.

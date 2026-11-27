@@ -336,7 +336,88 @@ INSERT INTO public.requirement_evidence (
 ) ON CONFLICT (id) DO NOTHING;
 
 
--- 5. Internal DRAFT Opportunity (Must remain invisible to public queries)
+-- 5. Global AI Hackathon 2025 (Submission Closed — Historical Benchmark Reference)
+INSERT INTO public.opportunities (
+    id, slug, title, organization_name, short_description, full_description,
+    format, category, website_url, application_url, total_prize_pool_usd,
+    registration_start_at, submission_deadline_at, event_start_at, event_end_at,
+    is_featured, status, verified_at, verified_by, confidence_score,
+    technologies, timezone, published_at
+) VALUES (
+    'c6f7b779-1bf4-4f68-98e3-0d5b4528148f',
+    'global-ai-hackathon-2025-closed',
+    'Global AI Hackathon 2025 (Completed)',
+    'Global AI Alliance',
+    'Completed landmark hackathon retained for rubric inspection and historical benchmark.',
+    'The Global AI Hackathon 2025 brought together 1,200 teams worldwide. Submissions are now closed, but judging rubrics, eligibility criteria, and official source excerpts remain publicly readable for competitor reference.',
+    'online',
+    'hackathon',
+    'https://example.com/global-ai-2025',
+    'https://example.com/global-ai-2025/closed',
+    100000.00,
+    '2025-10-01T00:00:00Z',
+    '2025-11-15T23:59:59Z',
+    '2025-11-01T00:00:00Z',
+    '2025-11-15T23:59:59Z',
+    FALSE,
+    'submission_closed',
+    NOW(),
+    'Security & Catalog Auditor',
+    0.98,
+    ARRAY['Python', 'PyTorch', 'Transformers', 'Rust'],
+    'UTC',
+    '2025-10-01T00:00:00Z'
+) ON CONFLICT (id) DO UPDATE SET
+    category = EXCLUDED.category,
+    website_url = EXCLUDED.website_url,
+    application_url = EXCLUDED.application_url,
+    technologies = EXCLUDED.technologies,
+    updated_at = NOW();
+
+INSERT INTO public.opportunity_sources (
+    id, opportunity_id, source_type, canonical_url, source_title,
+    source_publisher, retrieved_at, verification_status, notes
+) VALUES (
+    'd6f7b779-1bf4-4f68-98e3-0d5b45281480',
+    'c6f7b779-1bf4-4f68-98e3-0d5b4528148f',
+    'official_rules',
+    'https://example.com/global-ai-2025/official-rules',
+    'Global AI 2025 Official Rules & Retrospective',
+    'Global AI Alliance Operations',
+    NOW(),
+    'verified',
+    'Verified post-event rule archive.'
+) ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.eligibility_rules (
+    id, opportunity_id, rule_category, rule_operator, expected_value,
+    is_mandatory, description
+) VALUES (
+    'e6f7b779-1bf4-4f68-98e3-0d5b45281481',
+    'c6f7b779-1bf4-4f68-98e3-0d5b4528148f',
+    'team_size',
+    'between',
+    '{"min": 1, "max": 4}'::jsonb,
+    TRUE,
+    'Teams of 1 to 4 individuals.'
+) ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.requirement_evidence (
+    id, eligibility_rule_id, source_id, opportunity_id, verbatim_text,
+    section_reference, confidence_level, verified_at
+) VALUES (
+    'f6f7b779-1bf4-4f68-98e3-0d5b45281482',
+    'e6f7b779-1bf4-4f68-98e3-0d5b45281481',
+    'd6f7b779-1bf4-4f68-98e3-0d5b45281480',
+    'c6f7b779-1bf4-4f68-98e3-0d5b4528148f',
+    'Teams may consist of up to four participants. Submissions closed November 15, 2025.',
+    'Section 2.1 Team Formation',
+    'high',
+    NOW()
+) ON CONFLICT (id) DO NOTHING;
+
+
+-- 6. Internal DRAFT Opportunity (Must remain invisible to public queries)
 INSERT INTO public.opportunities (
     id, slug, title, organization_name, short_description, full_description,
     format, category, website_url, application_url, total_prize_pool_usd,

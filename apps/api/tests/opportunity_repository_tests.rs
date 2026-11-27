@@ -441,3 +441,67 @@ async fn test_database_enforced_admin_write_boundary(pool: PgPool) {
 
     assert_eq!(created.status, OpportunityStatus::Active);
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn test_client_status_filter_cannot_expand_whitelist(pool: PgPool) {
+    let admin_id = Uuid::new_v4();
+
+    // 1. Provision active, submission_closed, draft, cancelled, archived records
+    let active_req = sample_create_opportunity_request("Public Active 2026", OpportunityStatus::Active);
+    let active = opportunity_repo::admin_create_opportunity(&pool, admin_id, &active_req, "Curator").await.unwrap();
+
+    let closed_req = sample_create_opportunity_request("Submission Closed 2026", OpportunityStatus::SubmissionClosed);
+    let closed = opportunity_repo::admin_create_opportunity(&pool, admin_id, &closed_req, "Curator").await.unwrap();
+
+    let draft_req = sample_create_opportunity_request("Draft Canary", OpportunityStatus::Draft);
+    let _draft = opportunity_repo::admin_create_opportunity(&pool, admin_id, &draft_req, "Curator").await.unwrap();
+
+    let cancelled_req = sample_create_opportunity_request("Cancelled Canary", OpportunityStatus::Cancelled);
+    let _cancelled = opportunity_repo::admin_create_opportunity(&pool, admin_id, &cancelled_req, "Curator").await.unwrap();
+
+    let archived_req = sample_create_opportunity_request("Archived Canary", OpportunityStatus::Archived);
+    let _archived = opportunity_repo::admin_create_opportunity(&pool, admin_id, &archived_req, "Curator").await.unwrap();
+
+    // 2. Querying explicitly for hidden statuses MUST return zero records (not all records)
+    let draft_query = OpportunityListQuery {
+        status: Some(OpportunityStatus::Draft),
+        ..Default::default()
+    };
+    let (draft_items, draft_total) = opportunity_repo::list_public_opportunities(&pool, &draft_query, None).await.unwrap();
+    assert_eq!(draft_total, 0, "Querying status=draft must return 0 records");
+    assert!(draft_items.is_empty());
+
+    let cancelled_query = OpportunityListQuery {
+        status: Some(OpportunityStatus::Cancelled),
+        ..Default::default()
+    };
+    let (cancelled_items, cancelled_total) = opportunity_repo::list_public_opportunities(&pool, &cancelled_query, None).await.unwrap();
+    assert_eq!(cancelled_total, 0, "Querying status=cancelled must return 0 records");
+    assert!(cancelled_items.is_empty());
+
+    let archived_query = OpportunityListQuery {
+        status: Some(OpportunityStatus::Archived),
+        ..Default::default()
+    };
+    let (archived_items, archived_total) = opportunity_repo::list_public_opportunities(&pool, &archived_query, None).await.unwrap();
+    assert_eq!(archived_total, 0, "Querying status=archived must return 0 records");
+    assert!(archived_items.is_empty());
+
+    // 3. Querying permitted status 'submission_closed' returns the submission_closed opportunity
+    let closed_query = OpportunityListQuery {
+        status: Some(OpportunityStatus::SubmissionClosed),
+        ..Default::default()
+    };
+    let (closed_items, closed_total) = opportunity_repo::list_public_opportunities(&pool, &closed_query, None).await.unwrap();
+    assert!(closed_total >= 1, "Querying status=submission_closed must find the closed record");
+    assert!(closed_items.iter().any(|i| i.id == closed.id));
+
+    // 4. Querying permitted status 'active' returns the active opportunity
+    let active_query = OpportunityListQuery {
+        status: Some(OpportunityStatus::Active),
+        ..Default::default()
+    };
+    let (active_items, active_total) = opportunity_repo::list_public_opportunities(&pool, &active_query, None).await.unwrap();
+    assert!(active_total >= 1, "Querying status=active must find the active record");
+    assert!(active_items.iter().any(|i| i.id == active.id));
+}

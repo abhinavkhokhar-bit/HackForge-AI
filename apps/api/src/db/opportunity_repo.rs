@@ -36,11 +36,15 @@ pub async fn list_public_opportunities(
 
     // Determine status filter: default to public statuses
     let permitted_statuses = vec!["published", "active", "submission_closed"];
-    let status_str = query.status.map(|s| s.as_str().to_string());
-    let filter_status = match status_str {
-        Some(ref s) if permitted_statuses.contains(&s.as_str()) => Some(s.clone()),
-        _ => None,
-    };
+    if let Some(requested_status) = query.status {
+        if !permitted_statuses.contains(&requested_status.as_str()) {
+            // Client explicitly requested a non-public status (e.g. draft, cancelled, archived).
+            // A client-supplied status filter cannot expand the public whitelist or bypass it.
+            // Return 0 records immediately.
+            return Ok((Vec::new(), 0));
+        }
+    }
+    let filter_status = query.status.map(|s| s.as_str().to_string());
 
     let category_str = query.category.map(|c| c.as_str().to_string());
     let format_str = query.format.map(|f| f.as_str().to_string());

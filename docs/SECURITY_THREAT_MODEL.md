@@ -129,11 +129,14 @@ To establish a genuine security boundary at the database layer:
    - `is_admin_transaction()`: Returns true **only** when `request.jwt.claim.sub` is non-empty and `request.jwt.claim.role IN ('admin', 'curator')`.
    - Ordinary `hackforge_backend` transactions (or transactions with ordinary authenticated user identity `role = 'authenticated'`) evaluating `opportunities`, `opportunity_sources`, `eligibility_rules`, or `requirement_evidence` DML receive an RLS check violation.
    - `backend_read_published_*` policies permit ordinary backend transactions to read published catalog records without granting any write capabilities.
-4. **Private Opportunity Status Concealment:**
-   Opportunities with statuses `draft`, `cancelled`, and `archived` are concealed from public discovery via dual defense:
-   - Application layer: Public queries filter `status = ANY(['published', 'active', 'submission_closed'])`.
-   - Database layer: Anonymous sessions run under `SET LOCAL ROLE anon`, triggering PostgreSQL RLS policies that evaluate `status IN ('published', 'active', 'submission_closed')`.
-   - Child tables (`opportunity_sources`, `requirement_evidence`) join with parent `opportunities` in RLS policies to evaluate parent status, ensuring that child sources and requirement evidence of draft, cancelled, or archived opportunities can never leak to anonymous consumers.
+4. **Canonical Opportunity Status Model & Concealment:**
+   Opportunities operate under a closed six-state model (`draft`, `published`, `active`, `submission_closed`, `cancelled`, `archived`).
+   Records with statuses `draft`, `cancelled`, and `archived` are concealed from public discovery via triple defense:
+   - **Fail-Closed Application Filtering:** Public listing queries enforce `status = ANY(['published', 'active', 'submission_closed'])`. If a client attempts to filter by a non-public status (e.g. `?status=draft` or `?status=cancelled`), the query handler returns zero records immediately rather than falling back to an unconstrained query or expanding the whitelist.
+   - **Uniform 404 Parity:** Public detail requests (`/api/v1/opportunities/:id_or_slug`) for draft, cancelled, or archived opportunities return RFC 7807 `404 Not Found` with identical error semantics whether queried by UUID or slug, preventing enumeration oracle leaks.
+   - **PostgreSQL Engine RLS:** Anonymous sessions run under `SET LOCAL ROLE anon`, authenticated sessions run under `SET LOCAL ROLE authenticated`, and ordinary backend transactions evaluate policies requiring `status IN ('published', 'active', 'submission_closed')`.
+   - **Child-Table Cascade Concealment:** Child tables (`opportunity_sources`, `eligibility_rules`, `requirement_evidence`) join with parent `opportunities` in RLS policies to evaluate parent status, ensuring that child records of hidden opportunities can never leak to anonymous consumers.
+   - **Archived Privacy Invariant:** Archived opportunities are strictly excluded from public visibility to protect against competitor reliance on outdated prizes, rules, or expired legal commitments.
 
 ---
 
