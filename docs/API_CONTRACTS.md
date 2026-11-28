@@ -390,12 +390,20 @@ Protected endpoints require a valid Supabase JWT in the `Authorization: Bearer <
 
 ---
 
-### 2.7 Deterministic Eligibility Assessment Endpoints (Prompt 06)
+### 2.7 Deterministic Eligibility Assessment Endpoints (Prompt 06 & 06.1)
 
 #### `POST /api/v1/opportunities/{id}/eligibility-assessment`
 - **Auth:** Authenticated User (Bearer JWT with `role = "authenticated"`)
 - **Description:** Runs a deterministic, evidence-backed eligibility evaluation comparing the authenticated user's profile against the opportunity's rules. Stores the result in `public.eligibility_assessments` (upserting on `(user_id, opportunity_id)`).
-- **Critical Invariant:** Missing, unknown, ambiguous, stale, or unsupported profile attributes never satisfy a requirement (`UNKNOWN` / `NEEDS_VERIFICATION`).
+- **Critical Invariants:**
+  1. **Evidence Integrity & Freshness Policy:** Missing, stale (>180 days default), low-confidence, or rejected source evidence can never substantiate an `ELIGIBLE` result on a mandatory rule. Such rules are downgraded to `NEEDS_MANUAL_REVIEW`, preventing false passes and requiring manual verification.
+  2. **Mandatory vs. Optional Precedence:**
+     - Mandatory `NOT_SATISFIED` $\to$ `INELIGIBLE`.
+     - Mandatory `UNKNOWN` or `NEEDS_MANUAL_REVIEW` $\to$ `NEEDS_VERIFICATION`.
+     - All mandatory criteria satisfied with verified fresh evidence $\to$ `ELIGIBLE`.
+     - Optional rule failures/unknowns do **not** disqualify an applicant when all mandatory criteria pass; they are recorded as non-blocking informational findings.
+  3. **Privacy-Preserving Snapshot:** Assessments store an anonymized `PrivacyProfileSnapshot` containing only evaluation-critical attributes (`country_code`, `derived_age_years`, `is_student`, `graduation_year`, `degree_level`, `experience_level`, `evaluated_skill_count`). Raw PII (full name, exact birth date, academic institution name, portfolio URL, GitHub handle) is strictly excluded from persistent assessment snapshots.
+  4. **Team-Size Individual Omission:** Individual competitor evaluations always evaluate team-size rules as `UNKNOWN` with an explicit reason noting that team composition is verified upon team registration.
 - **Response `200 OK`:**
 ```json
 {
@@ -403,7 +411,7 @@ Protected endpoints require a valid Supabase JWT in the `Authorization: Bearer <
   "user_id": "11111111-1111-4111-8111-111111111111",
   "opportunity_id": "c1f7b779-1bf4-4f68-98e3-0d5b4528148e",
   "status": "ELIGIBLE",
-  "summary_reason": "Eligible: Competitor satisfies all verified eligibility requirements.",
+  "summary_reason": "Eligible: Competitor satisfies all verified mandatory eligibility requirements.",
   "detailed_findings": [
     {
       "rule_id": "b3e34b97-8d26-4d16-95ff-31295fc3a63e",
@@ -411,7 +419,7 @@ Protected endpoints require a valid Supabase JWT in the `Authorization: Bearer <
       "description": "Teams must consist of 1 to 4 individuals.",
       "is_mandatory": true,
       "outcome": "UNKNOWN",
-      "reason": "Team size context is not specified in user profile; verify team composition upon registration.",
+      "reason": "Team size context is not specified in individual competitor profile; verify team composition upon registration.",
       "missing_fields": ["team_size"],
       "evidence": [
         {
@@ -419,20 +427,26 @@ Protected endpoints require a valid Supabase JWT in the `Authorization: Bearer <
           "source_id": "a1b2c3d4-1234-4567-89ab-cdef01234567",
           "source_url": "https://hackmit.org/rules",
           "source_title": "HackMIT Official Participation Guide",
+          "source_verification_status": "verified",
           "verbatim_text": "Teams may consist of up to 4 students.",
           "section_reference": "Section 3.1 - Team Formations",
           "confidence_level": "high",
           "verified_at": "2026-11-27T00:00:00Z"
         }
       ],
-      "has_evidence": true
+      "has_evidence": true,
+      "evidence_status": "VERIFIED_FRESH"
     }
   ],
   "evaluated_at": "2026-11-28T15:50:00Z",
   "profile_snapshot": {
     "country_code": "US",
-    "birth_date": "2000-05-15",
-    "is_student": true
+    "derived_age_years": 26,
+    "is_student": true,
+    "graduation_year": 2026,
+    "degree_level": "undergraduate",
+    "experience_level": "intermediate",
+    "evaluated_skill_count": 5
   }
 }
 ```

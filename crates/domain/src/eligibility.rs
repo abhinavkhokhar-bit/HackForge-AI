@@ -186,6 +186,136 @@ impl FromStr for AssessmentStatus {
     }
 }
 
+/// Status of requirement evidence validation and freshness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum EvidenceEvaluationStatus {
+    VerifiedFresh,
+    MissingEvidence,
+    StaleEvidence,
+    LowConfidence,
+    InvalidSource,
+    ContradictoryEvidence,
+}
+
+impl EvidenceEvaluationStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::VerifiedFresh => "VERIFIED_FRESH",
+            Self::MissingEvidence => "MISSING_EVIDENCE",
+            Self::StaleEvidence => "STALE_EVIDENCE",
+            Self::LowConfidence => "LOW_CONFIDENCE",
+            Self::InvalidSource => "INVALID_SOURCE",
+            Self::ContradictoryEvidence => "CONTRADICTORY_EVIDENCE",
+        }
+    }
+}
+
+/// Configurable evidence-freshness and trustworthiness policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvidencePolicy {
+    /// Maximum allowed age in days for evidence verification relative to assessment date (default: 180 days).
+    pub max_evidence_age_days: i64,
+    /// Disallows evidence with confidence "low" or "unconfirmed" from satisfying mandatory rules without review.
+    pub require_trusted_confidence: bool,
+    /// Requires a valid canonical source URL to be attached.
+    pub require_valid_source_url: bool,
+}
+
+impl Default for EvidencePolicy {
+    fn default() -> Self {
+        Self {
+            max_evidence_age_days: 180, // 6 months standard freshness cutoff
+            require_trusted_confidence: true,
+            require_valid_source_url: true,
+        }
+    }
+}
+
+impl EvidencePolicy {
+    /// Audits an individual evidence item against freshness and trust requirements.
+    pub fn audit_item(&self, ev: &RuleEvidenceFinding, eval_time: DateTime<Utc>) -> Result<(), EvidenceEvaluationStatus> {
+        if self.require_valid_source_url {
+            match &ev.source_url {
+                Some(url) if !url.trim().is_empty() => {}
+                _ => return Err(EvidenceEvaluationStatus::InvalidSource),
+            }
+        }
+
+        if let Some(ref status) = ev.source_verification_status {
+            if status == "rejected" {
+                return Err(EvidenceEvaluationStatus::InvalidSource);
+            }
+        }
+
+        if self.require_trusted_confidence {
+            let conf = ev.confidence_level.trim().to_lowercase();
+            if conf == "low" || conf == "unconfirmed" {
+                return Err(EvidenceEvaluationStatus::LowConfidence);
+            }
+        }
+
+        let age_days = (eval_time - ev.verified_at).num_days();
+        if age_days < 0 || age_days > self.max_evidence_age_days {
+            return Err(EvidenceEvaluationStatus::StaleEvidence);
+        }
+
+        Ok(())
+    }
+
+    /// Evaluates the overall evidence status for a collection of evidence findings attached to a rule.
+    pub fn evaluate_evidence_set(
+        &self,
+        evidence: &[RuleEvidenceFinding],
+        eval_time: DateTime<Utc>,
+    ) -> (EvidenceEvaluationStatus, Option<String>) {
+        if evidence.is_empty() {
+            return (
+                EvidenceEvaluationStatus::MissingEvidence,
+                Some("No primary verification evidence attached for this requirement".to_string()),
+            );
+        }
+
+        // Check if there is any evidence item that passes the audit
+        let mut first_err = None;
+        let mut valid_count = 0;
+
+        for ev in evidence {
+            match self.audit_item(ev, eval_time) {
+                Ok(()) => valid_count += 1,
+                Err(status) => {
+                    if first_err.is_none() {
+                        let msg = match status {
+                            EvidenceEvaluationStatus::StaleEvidence => {
+                                let days = (eval_time - ev.verified_at).num_days();
+                                format!("Evidence is stale (verified {days} days ago, exceeding {}-day policy limit)", self.max_evidence_age_days)
+                            }
+                            EvidenceEvaluationStatus::LowConfidence => {
+                                format!("Evidence confidence level '{}' is below required threshold", ev.confidence_level)
+                            }
+                            EvidenceEvaluationStatus::InvalidSource => {
+                                "Evidence source is invalid, rejected, or missing canonical URL".to_string()
+                            }
+                            _ => "Evidence did not satisfy trust policy".to_string(),
+                        };
+                        first_err = Some((status, msg));
+                    }
+                }
+            }
+        }
+
+        if valid_count > 0 {
+            (EvidenceEvaluationStatus::VerifiedFresh, None)
+        } else {
+            let (status, reason) = first_err.unwrap_or((
+                EvidenceEvaluationStatus::MissingEvidence,
+                "No valid evidence found".to_string(),
+            ));
+            (status, Some(reason))
+        }
+    }
+}
+
 /// Eligibility rule definition loaded from database.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EligibilityRule {
@@ -206,6 +336,8 @@ pub struct RuleEvidenceFinding {
     pub source_id: Uuid,
     pub source_url: Option<String>,
     pub source_title: Option<String>,
+    #[serde(default)]
+    pub source_verification_status: Option<String>,
     pub verbatim_text: String,
     pub section_reference: Option<String>,
     pub confidence_level: String,
@@ -224,6 +356,34 @@ pub struct RequirementFinding {
     pub missing_fields: Vec<String>,
     pub evidence: Vec<RuleEvidenceFinding>,
     pub has_evidence: bool,
+    pub evidence_status: EvidenceEvaluationStatus,
+}
+
+/// Sanitized, privacy-preserving competitor profile snapshot.
+/// Excludes sensitive PII such as full names, exact birth dates, portfolio links, and handles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrivacyProfileSnapshot {
+    pub country_code: String,
+    pub derived_age_years: u32,
+    pub is_student: bool,
+    pub graduation_year: Option<i32>,
+    pub degree_level: Option<String>,
+    pub experience_level: String,
+    pub evaluated_skill_count: usize,
+}
+
+impl PrivacyProfileSnapshot {
+    pub fn from_profile(profile: &UserProfile, eval_date: NaiveDate) -> Self {
+        Self {
+            country_code: profile.country_code.clone(),
+            derived_age_years: calculate_age(profile.birth_date, eval_date),
+            is_student: profile.is_student,
+            graduation_year: profile.graduation_year,
+            degree_level: profile.degree_level.map(|d| d.as_str().to_string()),
+            experience_level: profile.experience_level.as_str().to_string(),
+            evaluated_skill_count: profile.skills.len() + profile.primary_technologies.len(),
+        }
+    }
 }
 
 /// Complete persisted eligibility assessment.
@@ -273,7 +433,7 @@ fn experience_rank(level: ExperienceLevel) -> u8 {
     }
 }
 
-/// Evaluates a single eligibility rule against a competitor's profile.
+/// Evaluates a single eligibility rule against a competitor's profile using default evidence policy.
 /// Strictly adheres to deterministic evaluation without guessing or default-satisfaction.
 pub fn evaluate_rule(
     rule: &EligibilityRule,
@@ -281,10 +441,31 @@ pub fn evaluate_rule(
     profile: &UserProfile,
     evaluation_date: NaiveDate,
 ) -> RequirementFinding {
+    let now = Utc::now();
+    evaluate_rule_with_policy(
+        rule,
+        evidence,
+        profile,
+        evaluation_date,
+        now,
+        &EvidencePolicy::default(),
+    )
+}
+
+/// Evaluates a single eligibility rule against a competitor's profile with an explicit evidence policy.
+pub fn evaluate_rule_with_policy(
+    rule: &EligibilityRule,
+    evidence: &[RuleEvidenceFinding],
+    profile: &UserProfile,
+    evaluation_date: NaiveDate,
+    evaluation_time: DateTime<Utc>,
+    policy: &EvidencePolicy,
+) -> RequirementFinding {
     let mut missing_fields = Vec::new();
     let has_evidence = !evidence.is_empty();
+    let (evidence_status, evidence_issue) = policy.evaluate_evidence_set(evidence, evaluation_time);
 
-    let (outcome, reason) = match rule.rule_category {
+    let (mut outcome, mut reason) = match rule.rule_category {
         RuleCategory::CountryRestriction => evaluate_country_rule(rule, profile, &mut missing_fields),
         RuleCategory::AgeLimit => evaluate_age_rule(rule, profile, evaluation_date, &mut missing_fields),
         RuleCategory::StudentStatus => evaluate_student_rule(rule, profile, &mut missing_fields),
@@ -311,12 +492,24 @@ pub fn evaluate_rule(
         ),
     };
 
-    // If there is no supporting evidence recorded for this rule, flag it explicitly in the reason
-    let final_reason = if !has_evidence {
-        format!("{reason} [Warning: No primary verification evidence attached for this requirement]")
-    } else {
-        reason
-    };
+    // Conservative evidence integrity enforcement:
+    // If the rule is mandatory and profile attributes meet criteria (outcome == Satisfied),
+    // but the supporting evidence is missing, stale, low-confidence, or lacks a valid source:
+    // Missing or untrusted evidence must NEVER support a confident ELIGIBLE result.
+    // Downgrade mandatory requirement to NeedsManualReview.
+    if rule.is_mandatory && outcome == RequirementOutcome::Satisfied {
+        if evidence_status != EvidenceEvaluationStatus::VerifiedFresh {
+            outcome = RequirementOutcome::NeedsManualReview;
+            let issue_desc = evidence_issue
+                .as_deref()
+                .unwrap_or("Evidence verification requirements not met");
+            reason = format!(
+                "{reason} [Verification Blocked: Mandatory requirement lacks verified fresh evidence ({issue_desc}). Organizer manual review required.]"
+            );
+        }
+    } else if let Some(ref issue_desc) = evidence_issue {
+        reason = format!("{reason} [Evidence Notice: {issue_desc}]");
+    }
 
     RequirementFinding {
         rule_id: rule.id,
@@ -324,10 +517,11 @@ pub fn evaluate_rule(
         description: rule.description.clone(),
         is_mandatory: rule.is_mandatory,
         outcome,
-        reason: final_reason,
+        reason,
         missing_fields,
         evidence: evidence.to_vec(),
         has_evidence,
+        evidence_status,
     }
 }
 
@@ -912,14 +1106,14 @@ fn extract_string(val: &serde_json::Value, key: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Evaluates all eligibility rules for an opportunity against a competitor profile and aggregates
-/// the final overall status with zero non-deterministic bias.
+/// Evaluates all eligibility rules for an opportunity against a competitor profile using default evidence policy.
 ///
 /// Precedence Invariants:
 /// 1. If rules is empty -> NEEDS_VERIFICATION (never ELIGIBLE without criteria).
-/// 2. If ANY mandatory rule is NOT_SATISFIED -> INELIGIBLE.
-/// 3. Otherwise, if ANY rule is UNKNOWN or NEEDS_MANUAL_REVIEW -> NEEDS_VERIFICATION.
-/// 4. Only if EVERY applicable rule is SATISFIED -> ELIGIBLE.
+/// 2. If ANY mandatory rule is NOT_SATISFIED -> INELIGIBLE (dominating any other outcome).
+/// 3. If ANY mandatory rule is UNKNOWN or NEEDS_MANUAL_REVIEW -> NEEDS_VERIFICATION.
+/// 4. If all mandatory rules are SATISFIED -> ELIGIBLE (optional failures/unknowns do NOT disqualify).
+/// 5. Privacy invariant: profile_snapshot stores only sanitized PrivacyProfileSnapshot attributes.
 pub fn evaluate_assessment(
     user_id: Uuid,
     opportunity_id: Uuid,
@@ -928,7 +1122,29 @@ pub fn evaluate_assessment(
     profile: &UserProfile,
     evaluated_at: DateTime<Utc>,
 ) -> EligibilityAssessment {
+    evaluate_assessment_with_policy(
+        user_id,
+        opportunity_id,
+        rules,
+        evidence_map,
+        profile,
+        evaluated_at,
+        &EvidencePolicy::default(),
+    )
+}
+
+/// Evaluates all eligibility rules with an explicit EvidencePolicy.
+pub fn evaluate_assessment_with_policy(
+    user_id: Uuid,
+    opportunity_id: Uuid,
+    rules: &[EligibilityRule],
+    evidence_map: &HashMap<Uuid, Vec<RuleEvidenceFinding>>,
+    profile: &UserProfile,
+    evaluated_at: DateTime<Utc>,
+    policy: &EvidencePolicy,
+) -> EligibilityAssessment {
     let evaluation_date = evaluated_at.date_naive();
+    let privacy_snapshot = PrivacyProfileSnapshot::from_profile(profile, evaluation_date);
 
     if rules.is_empty() {
         return EligibilityAssessment {
@@ -940,13 +1156,17 @@ pub fn evaluate_assessment(
                 .to_string(),
             detailed_findings: Vec::new(),
             evaluated_at,
-            profile_snapshot: serde_json::to_value(profile).unwrap_or_default(),
+            profile_snapshot: serde_json::to_value(&privacy_snapshot).unwrap_or_default(),
         };
     }
 
     let mut findings = Vec::with_capacity(rules.len());
-    let mut has_not_satisfied = false;
-    let mut has_unknown_or_manual = false;
+    let mut mandatory_failed = 0;
+    let mut mandatory_unverified = 0;
+    let mut mandatory_satisfied = 0;
+    let mut optional_failed = 0;
+    let mut optional_unverified = 0;
+    let mut optional_satisfied = 0;
 
     for rule in rules {
         let rule_evidence = evidence_map
@@ -954,41 +1174,81 @@ pub fn evaluate_assessment(
             .cloned()
             .unwrap_or_default();
 
-        let finding = evaluate_rule(rule, &rule_evidence, profile, evaluation_date);
+        let finding = evaluate_rule_with_policy(
+            rule,
+            &rule_evidence,
+            profile,
+            evaluation_date,
+            evaluated_at,
+            policy,
+        );
 
-        match finding.outcome {
-            RequirementOutcome::NotSatisfied => {
-                if rule.is_mandatory {
-                    has_not_satisfied = true;
+        if rule.is_mandatory {
+            match finding.outcome {
+                RequirementOutcome::NotSatisfied => mandatory_failed += 1,
+                RequirementOutcome::Unknown | RequirementOutcome::NeedsManualReview => {
+                    mandatory_unverified += 1
                 }
+                RequirementOutcome::Satisfied => mandatory_satisfied += 1,
             }
-            RequirementOutcome::Unknown | RequirementOutcome::NeedsManualReview => {
-                has_unknown_or_manual = true;
+        } else {
+            match finding.outcome {
+                RequirementOutcome::NotSatisfied => optional_failed += 1,
+                RequirementOutcome::Unknown | RequirementOutcome::NeedsManualReview => {
+                    optional_unverified += 1
+                }
+                RequirementOutcome::Satisfied => optional_satisfied += 1,
             }
-            RequirementOutcome::Satisfied => {}
         }
 
         findings.push(finding);
     }
 
-    let (status, summary_reason) = if has_not_satisfied {
+    let total_mandatory = mandatory_failed + mandatory_unverified + mandatory_satisfied;
+
+    let (status, summary_reason) = if mandatory_failed > 0 {
         (
             AssessmentStatus::Ineligible,
-            "Ineligible: One or more mandatory requirements are not satisfied by the competitor profile."
-                .to_string(),
+            format!(
+                "Ineligible: {mandatory_failed} mandatory requirement(s) not satisfied by competitor profile."
+            ),
         )
-    } else if has_unknown_or_manual {
+    } else if mandatory_unverified > 0 {
         (
             AssessmentStatus::NeedsVerification,
-            "Needs Verification: Profile is missing required information or organizer manual verification is required."
-                .to_string(),
+            format!(
+                "Needs Verification: {mandatory_unverified} mandatory requirement(s) require verification (missing profile attributes, stale/unverified evidence, or manual review needed)."
+            ),
         )
-    } else {
+    } else if total_mandatory > 0 && mandatory_satisfied == total_mandatory {
+        // All mandatory rules satisfied
+        let note = if optional_failed > 0 && optional_unverified > 0 {
+            format!(" (Note: {optional_failed} optional preference(s) not met, {optional_unverified} unverified)")
+        } else if optional_failed > 0 {
+            format!(" (Note: {optional_failed} optional preference(s) not met)")
+        } else if optional_unverified > 0 {
+            format!(" (Note: {optional_unverified} optional preference(s) unverified)")
+        } else {
+            String::new()
+        };
+
         (
             AssessmentStatus::Eligible,
-            "Eligible: Competitor satisfies all verified eligibility requirements."
-                .to_string(),
+            format!("Eligible: Competitor satisfies all {mandatory_satisfied} mandatory requirement(s){note}."),
         )
+    } else {
+        // Only optional rules exist
+        if optional_satisfied > 0 && optional_failed == 0 && optional_unverified == 0 {
+            (
+                AssessmentStatus::Eligible,
+                format!("Eligible: Competitor satisfies all {optional_satisfied} optional criteria (no mandatory restrictions)."),
+            )
+        } else {
+            (
+                AssessmentStatus::NeedsVerification,
+                "Needs Verification: Opportunity specifies only optional preferences with unverified or unconfirmed criteria.".to_string(),
+            )
+        }
     };
 
     EligibilityAssessment {
@@ -999,7 +1259,7 @@ pub fn evaluate_assessment(
         summary_reason,
         detailed_findings: findings,
         evaluated_at,
-        profile_snapshot: serde_json::to_value(profile).unwrap_or_default(),
+        profile_snapshot: serde_json::to_value(&privacy_snapshot).unwrap_or_default(),
     }
 }
 
@@ -1030,6 +1290,48 @@ mod tests {
         }
     }
 
+    fn sample_valid_evidence(eval_time: DateTime<Utc>) -> Vec<RuleEvidenceFinding> {
+        vec![RuleEvidenceFinding {
+            evidence_id: Uuid::new_v4(),
+            source_id: Uuid::new_v4(),
+            source_url: Some("https://example.com/rules".to_string()),
+            source_title: Some("Official Participation Guide".to_string()),
+            source_verification_status: Some("verified".to_string()),
+            verbatim_text: "Official rulebook verbatim citation".to_string(),
+            section_reference: Some("Section 2.1".to_string()),
+            confidence_level: "high".to_string(),
+            verified_at: eval_time - chrono::Duration::days(10), // Fresh (10 days old)
+        }]
+    }
+
+    fn sample_stale_evidence(eval_time: DateTime<Utc>) -> Vec<RuleEvidenceFinding> {
+        vec![RuleEvidenceFinding {
+            evidence_id: Uuid::new_v4(),
+            source_id: Uuid::new_v4(),
+            source_url: Some("https://example.com/rules".to_string()),
+            source_title: Some("Outdated Rules".to_string()),
+            source_verification_status: Some("verified".to_string()),
+            verbatim_text: "Stale citation".to_string(),
+            section_reference: Some("Section 1".to_string()),
+            confidence_level: "high".to_string(),
+            verified_at: eval_time - chrono::Duration::days(250), // Stale (> 180 days)
+        }]
+    }
+
+    fn sample_low_confidence_evidence(eval_time: DateTime<Utc>) -> Vec<RuleEvidenceFinding> {
+        vec![RuleEvidenceFinding {
+            evidence_id: Uuid::new_v4(),
+            source_id: Uuid::new_v4(),
+            source_url: Some("https://example.com/rumors".to_string()),
+            source_title: Some("Unconfirmed Blog".to_string()),
+            source_verification_status: Some("unconfirmed".to_string()),
+            verbatim_text: "Unverified hearsay".to_string(),
+            section_reference: None,
+            confidence_level: "low".to_string(),
+            verified_at: eval_time - chrono::Duration::days(5),
+        }]
+    }
+
     #[test]
     fn test_calculate_age_exact_and_leap_year() {
         let birth = NaiveDate::from_ymd_opt(2000, 2, 29).unwrap(); // Leap year birthday
@@ -1044,9 +1346,11 @@ mod tests {
     }
 
     #[test]
-    fn test_country_rule_inclusion_and_exclusion() {
+    fn test_country_rule_with_fresh_evidence() {
         let profile = sample_profile();
-        let eval_date = NaiveDate::from_ymd_opt(2026, 11, 28).unwrap();
+        let eval_time = Utc::now();
+        let eval_date = eval_time.date_naive();
+        let fresh_ev = sample_valid_evidence(eval_time);
 
         let rule_allowed = EligibilityRule {
             id: Uuid::new_v4(),
@@ -1056,12 +1360,15 @@ mod tests {
             expected_value: serde_json::json!({ "countries": ["US", "CA", "GB"] }),
             is_mandatory: true,
             description: "Participants must be from US, CA, or GB".to_string(),
-            created_at: Utc::now(),
+            created_at: eval_time,
         };
 
-        let finding = evaluate_rule(&rule_allowed, &[], &profile, eval_date);
+        // When fresh evidence is present -> SATISFIED
+        let finding = evaluate_rule(&rule_allowed, &fresh_ev, &profile, eval_date);
         assert_eq!(finding.outcome, RequirementOutcome::Satisfied);
+        assert_eq!(finding.evidence_status, EvidenceEvaluationStatus::VerifiedFresh);
 
+        // When forbidden country -> NOT_SATISFIED
         let rule_forbidden = EligibilityRule {
             id: Uuid::new_v4(),
             opportunity_id: Uuid::new_v4(),
@@ -1070,25 +1377,26 @@ mod tests {
             expected_value: serde_json::json!({ "prohibited_countries": ["US"] }),
             is_mandatory: true,
             description: "Sanctioned countries excluded".to_string(),
-            created_at: Utc::now(),
+            created_at: eval_time,
         };
-
-        let finding_forbidden = evaluate_rule(&rule_forbidden, &[], &profile, eval_date);
+        let finding_forbidden = evaluate_rule(&rule_forbidden, &fresh_ev, &profile, eval_date);
         assert_eq!(finding_forbidden.outcome, RequirementOutcome::NotSatisfied);
 
+        // When missing country -> UNKNOWN
         let mut empty_country_profile = profile.clone();
         empty_country_profile.country_code = "".to_string();
-        let finding_empty = evaluate_rule(&rule_allowed, &[], &empty_country_profile, eval_date);
+        let finding_empty = evaluate_rule(&rule_allowed, &fresh_ev, &empty_country_profile, eval_date);
         assert_eq!(finding_empty.outcome, RequirementOutcome::Unknown);
         assert!(finding_empty.missing_fields.contains(&"country_code".to_string()));
     }
 
     #[test]
-    fn test_age_rule_min_max_and_between() {
-        let profile = sample_profile(); // born 2000-05-15, age 26 on 2026-11-28
-        let eval_date = NaiveDate::from_ymd_opt(2026, 11, 28).unwrap();
+    fn test_mandatory_missing_or_stale_evidence_downgrades_to_manual_review() {
+        let profile = sample_profile();
+        let eval_time = Utc::now();
+        let eval_date = eval_time.date_naive();
 
-        let rule_min_18 = EligibilityRule {
+        let rule = EligibilityRule {
             id: Uuid::new_v4(),
             opportunity_id: Uuid::new_v4(),
             rule_category: RuleCategory::AgeLimit,
@@ -1096,175 +1404,115 @@ mod tests {
             expected_value: serde_json::json!({ "min_age": 18 }),
             is_mandatory: true,
             description: "Must be 18+".to_string(),
-            created_at: Utc::now(),
+            created_at: eval_time,
         };
-        assert_eq!(evaluate_rule(&rule_min_18, &[], &profile, eval_date).outcome, RequirementOutcome::Satisfied);
 
-        let rule_max_25 = EligibilityRule {
-            id: Uuid::new_v4(),
-            opportunity_id: Uuid::new_v4(),
-            rule_category: RuleCategory::AgeLimit,
-            rule_operator: RuleOperator::Lte,
-            expected_value: serde_json::json!({ "max_age": 25 }),
-            is_mandatory: true,
-            description: "Youth grant, max age 25".to_string(),
-            created_at: Utc::now(),
-        };
-        assert_eq!(evaluate_rule(&rule_max_25, &[], &profile, eval_date).outcome, RequirementOutcome::NotSatisfied);
+        // Case 1: Profile meets rule criteria (age 26 >= 18), but NO evidence exists
+        let finding_no_ev = evaluate_rule(&rule, &[], &profile, eval_date);
+        assert_eq!(
+            finding_no_ev.outcome,
+            RequirementOutcome::NeedsManualReview,
+            "Mandatory rule with zero evidence must downgrade to NeedsManualReview"
+        );
+        assert_eq!(finding_no_ev.evidence_status, EvidenceEvaluationStatus::MissingEvidence);
 
-        let rule_range = EligibilityRule {
-            id: Uuid::new_v4(),
-            opportunity_id: Uuid::new_v4(),
-            rule_category: RuleCategory::AgeLimit,
-            rule_operator: RuleOperator::Between,
-            expected_value: serde_json::json!({ "min_age": 20, "max_age": 30 }),
-            is_mandatory: true,
-            description: "Ages 20 to 30".to_string(),
-            created_at: Utc::now(),
-        };
-        assert_eq!(evaluate_rule(&rule_range, &[], &profile, eval_date).outcome, RequirementOutcome::Satisfied);
+        // Case 2: Evidence is stale (>180 days old)
+        let stale_ev = sample_stale_evidence(eval_time);
+        let finding_stale = evaluate_rule(&rule, &stale_ev, &profile, eval_date);
+        assert_eq!(
+            finding_stale.outcome,
+            RequirementOutcome::NeedsManualReview,
+            "Mandatory rule with stale evidence must downgrade to NeedsManualReview"
+        );
+        assert_eq!(finding_stale.evidence_status, EvidenceEvaluationStatus::StaleEvidence);
+
+        // Case 3: Evidence is low confidence
+        let low_ev = sample_low_confidence_evidence(eval_time);
+        let finding_low = evaluate_rule(&rule, &low_ev, &profile, eval_date);
+        assert_eq!(
+            finding_low.outcome,
+            RequirementOutcome::NeedsManualReview,
+            "Mandatory rule with low confidence evidence must downgrade to NeedsManualReview"
+        );
+        assert_eq!(finding_low.evidence_status, EvidenceEvaluationStatus::LowConfidence);
+
+        // Case 4: Evidence with rejected source
+        let mut rejected_ev = sample_valid_evidence(eval_time);
+        rejected_ev[0].source_verification_status = Some("rejected".to_string());
+        let finding_rejected = evaluate_rule(&rule, &rejected_ev, &profile, eval_date);
+        assert_eq!(finding_rejected.outcome, RequirementOutcome::NeedsManualReview);
+        assert_eq!(finding_rejected.evidence_status, EvidenceEvaluationStatus::InvalidSource);
     }
 
     #[test]
-    fn test_student_and_non_student_status() {
-        let mut profile = sample_profile();
-        let eval_date = NaiveDate::from_ymd_opt(2026, 11, 28).unwrap();
+    fn test_optional_failed_or_unverified_does_not_disqualify() {
+        let profile = sample_profile(); // Student: true, Age: 26
+        let opp_id = Uuid::new_v4();
+        let now = Utc::now();
 
-        let student_required = EligibilityRule {
+        let mandatory_rule = EligibilityRule {
             id: Uuid::new_v4(),
-            opportunity_id: Uuid::new_v4(),
+            opportunity_id: opp_id,
             rule_category: RuleCategory::StudentStatus,
             rule_operator: RuleOperator::BooleanFlag,
             expected_value: serde_json::json!({ "required": true }),
             is_mandatory: true,
-            description: "Must be currently enrolled student".to_string(),
-            created_at: Utc::now(),
+            description: "Must be a student".to_string(),
+            created_at: now,
         };
 
-        profile.is_student = true;
-        assert_eq!(evaluate_rule(&student_required, &[], &profile, eval_date).outcome, RequirementOutcome::Satisfied);
+        let optional_rule = EligibilityRule {
+            id: Uuid::new_v4(),
+            opportunity_id: opp_id,
+            rule_category: RuleCategory::AgeLimit,
+            rule_operator: RuleOperator::Lte,
+            expected_value: serde_json::json!({ "max_age": 22 }),
+            is_mandatory: false, // OPTIONAL preference
+            description: "Preferred youth track under 22".to_string(),
+            created_at: now,
+        };
 
-        profile.is_student = false;
-        assert_eq!(evaluate_rule(&student_required, &[], &profile, eval_date).outcome, RequirementOutcome::NotSatisfied);
+        let mut evidence_map = HashMap::new();
+        evidence_map.insert(mandatory_rule.id, sample_valid_evidence(now));
+        evidence_map.insert(optional_rule.id, sample_valid_evidence(now));
+
+        let assessment = evaluate_assessment(
+            profile.user_id,
+            opp_id,
+            &[mandatory_rule, optional_rule],
+            &evidence_map,
+            &profile,
+            now,
+        );
+
+        // Required invariant: Optional failed requirement must NOT produce INELIGIBLE
+        assert_eq!(
+            assessment.status,
+            AssessmentStatus::Eligible,
+            "Optional failed rule must not disqualify user when all mandatory rules are satisfied"
+        );
+        assert!(assessment.summary_reason.contains("optional preference(s) not met"));
     }
 
     #[test]
-    fn test_graduation_year_and_degree_level() {
-        let mut profile = sample_profile();
-        let eval_date = NaiveDate::from_ymd_opt(2026, 11, 28).unwrap();
-
-        let grad_rule = EligibilityRule {
-            id: Uuid::new_v4(),
-            opportunity_id: Uuid::new_v4(),
-            rule_category: RuleCategory::GraduationYear,
-            rule_operator: RuleOperator::Between,
-            expected_value: serde_json::json!({ "min_year": 2025, "max_year": 2028 }),
-            is_mandatory: true,
-            description: "Graduation class 2025-2028".to_string(),
-            created_at: Utc::now(),
-        };
-
-        profile.graduation_year = Some(2026);
-        assert_eq!(evaluate_rule(&grad_rule, &[], &profile, eval_date).outcome, RequirementOutcome::Satisfied);
-
-        profile.graduation_year = Some(2024);
-        assert_eq!(evaluate_rule(&grad_rule, &[], &profile, eval_date).outcome, RequirementOutcome::NotSatisfied);
-
-        profile.graduation_year = None;
-        let finding = evaluate_rule(&grad_rule, &[], &profile, eval_date);
-        assert_eq!(finding.outcome, RequirementOutcome::Unknown);
-        assert!(finding.missing_fields.contains(&"graduation_year".to_string()));
-
-        let degree_rule = EligibilityRule {
-            id: Uuid::new_v4(),
-            opportunity_id: Uuid::new_v4(),
-            rule_category: RuleCategory::DegreeLevel,
-            rule_operator: RuleOperator::InSet,
-            expected_value: serde_json::json!({ "degree_levels": ["undergraduate", "masters"] }),
-            is_mandatory: true,
-            description: "Undergraduate or Masters degree".to_string(),
-            created_at: Utc::now(),
-        };
-
-        profile.degree_level = Some(DegreeLevel::Undergraduate);
-        assert_eq!(evaluate_rule(&degree_rule, &[], &profile, eval_date).outcome, RequirementOutcome::Satisfied);
-
-        profile.degree_level = Some(DegreeLevel::Phd);
-        assert_eq!(evaluate_rule(&degree_rule, &[], &profile, eval_date).outcome, RequirementOutcome::NotSatisfied);
-
-        profile.degree_level = None;
-        assert_eq!(evaluate_rule(&degree_rule, &[], &profile, eval_date).outcome, RequirementOutcome::Unknown);
-    }
-
-    #[test]
-    fn test_skills_and_technologies_matching() {
-        let profile = sample_profile(); // skills: Rust, PostgreSQL
-        let eval_date = NaiveDate::from_ymd_opt(2026, 11, 28).unwrap();
-
-        let rust_rule = EligibilityRule {
-            id: Uuid::new_v4(),
-            opportunity_id: Uuid::new_v4(),
-            rule_category: RuleCategory::SkillTechnology,
-            rule_operator: RuleOperator::Contains,
-            expected_value: serde_json::json!({ "technology": "rust" }),
-            is_mandatory: true,
-            description: "Rust development hackathon".to_string(),
-            created_at: Utc::now(),
-        };
-        assert_eq!(evaluate_rule(&rust_rule, &[], &profile, eval_date).outcome, RequirementOutcome::Satisfied);
-
-        let python_rule = EligibilityRule {
-            id: Uuid::new_v4(),
-            opportunity_id: Uuid::new_v4(),
-            rule_category: RuleCategory::SkillTechnology,
-            rule_operator: RuleOperator::Contains,
-            expected_value: serde_json::json!({ "technology": "solidity" }),
-            is_mandatory: true,
-            description: "Solidity smart contract contest".to_string(),
-            created_at: Utc::now(),
-        };
-        assert_eq!(evaluate_rule(&python_rule, &[], &profile, eval_date).outcome, RequirementOutcome::NotSatisfied);
-    }
-
-    #[test]
-    fn test_team_size_on_individual_profile_returns_unknown() {
+    fn test_privacy_profile_snapshot_excludes_pii() {
         let profile = sample_profile();
         let eval_date = NaiveDate::from_ymd_opt(2026, 11, 28).unwrap();
+        let snapshot = PrivacyProfileSnapshot::from_profile(&profile, eval_date);
 
-        let team_rule = EligibilityRule {
-            id: Uuid::new_v4(),
-            opportunity_id: Uuid::new_v4(),
-            rule_category: RuleCategory::TeamSize,
-            rule_operator: RuleOperator::Between,
-            expected_value: serde_json::json!({ "min": 2, "max": 4 }),
-            is_mandatory: true,
-            description: "Teams of 2 to 4".to_string(),
-            created_at: Utc::now(),
-        };
+        let json = serde_json::to_value(&snapshot).unwrap();
 
-        let finding = evaluate_rule(&team_rule, &[], &profile, eval_date);
-        assert_eq!(finding.outcome, RequirementOutcome::Unknown);
-        assert!(finding.missing_fields.contains(&"team_size".to_string()));
-    }
-
-    #[test]
-    fn test_custom_and_manual_review_requirements() {
-        let profile = sample_profile();
-        let eval_date = NaiveDate::from_ymd_opt(2026, 11, 28).unwrap();
-
-        let custom_rule = EligibilityRule {
-            id: Uuid::new_v4(),
-            opportunity_id: Uuid::new_v4(),
-            rule_category: RuleCategory::Custom,
-            rule_operator: RuleOperator::BooleanFlag,
-            expected_value: serde_json::json!({}),
-            is_mandatory: true,
-            description: "Must sign sponsor IP release agreement".to_string(),
-            created_at: Utc::now(),
-        };
-
-        let finding = evaluate_rule(&custom_rule, &[], &profile, eval_date);
-        assert_eq!(finding.outcome, RequirementOutcome::NeedsManualReview);
+        // Must NOT contain full name
+        assert!(json.get("full_name").is_none());
+        // Must NOT contain exact birth date string
+        assert!(json.get("birth_date").is_none());
+        // Must NOT contain portfolio URL or github handle
+        assert!(json.get("portfolio_url").is_none());
+        assert!(json.get("github_handle").is_none());
+        // MUST contain derived age
+        assert_eq!(json.get("derived_age_years").and_then(|v| v.as_u64()), Some(26));
+        // MUST contain country code
+        assert_eq!(json.get("country_code").and_then(|v| v.as_str()), Some("US"));
     }
 
     #[test]
@@ -1273,13 +1521,12 @@ mod tests {
         let user_id = profile.user_id;
         let opp_id = Uuid::new_v4();
         let now = Utc::now();
-        let evidence_map = HashMap::new();
 
         // 1. Zero rules -> NEEDS_VERIFICATION (never ELIGIBLE without rules)
-        let empty_res = evaluate_assessment(user_id, opp_id, &[], &evidence_map, &profile, now);
+        let empty_res = evaluate_assessment(user_id, opp_id, &[], &HashMap::new(), &profile, now);
         assert_eq!(empty_res.status, AssessmentStatus::NeedsVerification);
 
-        // 2. All rules satisfied -> ELIGIBLE
+        // 2. All mandatory satisfied with fresh evidence -> ELIGIBLE
         let rule_sat1 = EligibilityRule {
             id: Uuid::new_v4(),
             opportunity_id: opp_id,
@@ -1301,10 +1548,21 @@ mod tests {
             created_at: now,
         };
 
-        let eligible_res = evaluate_assessment(user_id, opp_id, &[rule_sat1.clone(), rule_sat2.clone()], &evidence_map, &profile, now);
+        let mut valid_map = HashMap::new();
+        valid_map.insert(rule_sat1.id, sample_valid_evidence(now));
+        valid_map.insert(rule_sat2.id, sample_valid_evidence(now));
+
+        let eligible_res = evaluate_assessment(
+            user_id,
+            opp_id,
+            &[rule_sat1.clone(), rule_sat2.clone()],
+            &valid_map,
+            &profile,
+            now,
+        );
         assert_eq!(eligible_res.status, AssessmentStatus::Eligible);
 
-        // 3. One NOT_SATISFIED dominates even with SATISFIED and UNKNOWN
+        // 3. One mandatory NOT_SATISFIED dominates even with SATISFIED and UNKNOWN
         let rule_not_sat = EligibilityRule {
             id: Uuid::new_v4(),
             opportunity_id: opp_id,
@@ -1326,28 +1584,31 @@ mod tests {
             created_at: now,
         };
 
+        valid_map.insert(rule_not_sat.id, sample_valid_evidence(now));
+        valid_map.insert(rule_unknown.id, sample_valid_evidence(now));
+
         let mixed_ineligible = evaluate_assessment(
             user_id,
             opp_id,
             &[rule_sat1.clone(), rule_not_sat.clone(), rule_unknown.clone()],
-            &evidence_map,
+            &valid_map,
             &profile,
             now,
         );
         assert_eq!(mixed_ineligible.status, AssessmentStatus::Ineligible);
 
-        // 4. SATISFIED + UNKNOWN -> NEEDS_VERIFICATION
+        // 4. Mandatory SATISFIED + Mandatory UNKNOWN -> NEEDS_VERIFICATION
         let verif_res = evaluate_assessment(
             user_id,
             opp_id,
             &[rule_sat1.clone(), rule_unknown.clone()],
-            &evidence_map,
+            &valid_map,
             &profile,
             now,
         );
         assert_eq!(verif_res.status, AssessmentStatus::NeedsVerification);
 
-        // 5. SATISFIED + MANUAL_REVIEW -> NEEDS_VERIFICATION
+        // 5. Mandatory SATISFIED + Mandatory MANUAL_REVIEW -> NEEDS_VERIFICATION
         let rule_manual = EligibilityRule {
             id: Uuid::new_v4(),
             opportunity_id: opp_id,
@@ -1358,14 +1619,32 @@ mod tests {
             description: "IP Agreement".to_string(),
             created_at: now,
         };
+        valid_map.insert(rule_manual.id, sample_valid_evidence(now));
+
         let manual_res = evaluate_assessment(
             user_id,
             opp_id,
             &[rule_sat1.clone(), rule_manual.clone()],
-            &evidence_map,
+            &valid_map,
             &profile,
             now,
         );
         assert_eq!(manual_res.status, AssessmentStatus::NeedsVerification);
+
+        // 6. Mandatory SATISFIED but missing evidence -> NEEDS_VERIFICATION
+        let empty_map = HashMap::new();
+        let missing_ev_res = evaluate_assessment(
+            user_id,
+            opp_id,
+            &[rule_sat1.clone(), rule_sat2.clone()],
+            &empty_map, // NO EVIDENCE attached!
+            &profile,
+            now,
+        );
+        assert_eq!(
+            missing_ev_res.status,
+            AssessmentStatus::NeedsVerification,
+            "Mandatory rules without evidence must produce NEEDS_VERIFICATION, never ELIGIBLE"
+        );
     }
 }

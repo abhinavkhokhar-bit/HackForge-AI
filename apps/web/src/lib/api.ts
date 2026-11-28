@@ -362,11 +362,20 @@ export type RequirementOutcome =
   | "UNKNOWN"
   | "NEEDS_MANUAL_REVIEW";
 
+export type EvidenceEvaluationStatus =
+  | "VERIFIED_FRESH"
+  | "MISSING_EVIDENCE"
+  | "STALE_EVIDENCE"
+  | "LOW_CONFIDENCE"
+  | "INVALID_SOURCE"
+  | "CONTRADICTORY_EVIDENCE";
+
 export interface RuleEvidenceFinding {
   evidence_id: string;
   source_id: string;
   source_url?: string | null;
   source_title?: string | null;
+  source_verification_status?: string | null;
   verbatim_text: string;
   section_reference?: string | null;
   confidence_level: string;
@@ -383,6 +392,7 @@ export interface RequirementFinding {
   missing_fields: string[];
   evidence: RuleEvidenceFinding[];
   has_evidence: boolean;
+  evidence_status?: EvidenceEvaluationStatus;
 }
 
 export interface EligibilityAssessment {

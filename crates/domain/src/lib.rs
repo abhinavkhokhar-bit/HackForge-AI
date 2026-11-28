@@ -11,9 +11,10 @@ pub mod profile;
 
 pub use auth::{AuthenticatedUser, JwtAlgorithm};
 pub use eligibility::{
-    calculate_age, evaluate_assessment, evaluate_rule, AssessmentStatus, EligibilityAssessment,
-    EligibilityRule, RequirementFinding, RequirementOutcome, RuleCategory, RuleEvidenceFinding,
-    RuleOperator,
+    calculate_age, evaluate_assessment, evaluate_assessment_with_policy, evaluate_rule,
+    evaluate_rule_with_policy, AssessmentStatus, EligibilityAssessment, EligibilityRule,
+    EvidenceEvaluationStatus, EvidencePolicy, PrivacyProfileSnapshot, RequirementFinding,
+    RequirementOutcome, RuleCategory, RuleEvidenceFinding, RuleOperator,
 };
 pub use opportunity::{
     CreateEvidenceRequest, CreateOpportunityRequest, CreateSourceRequest, Opportunity,

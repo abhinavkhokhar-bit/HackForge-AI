@@ -324,6 +324,10 @@ ALTER TABLE public.requirement_evidence FORCE ROW LEVEL SECURITY;
 
 ### 4.5 `eligibility_assessments` & `match_scores`
 - **Purpose:** User-specific evaluation records.
+- **Privacy & Snapshot Architecture (Prompt 06.1):** 
+  - `profile_snapshot` uses `PrivacyProfileSnapshot` storing only anonymized, evaluation-critical fields: `country_code`, `derived_age_years` (integer, calculated at evaluation time), `is_student`, `graduation_year`, `degree_level`, `experience_level`, and `evaluated_skill_count`.
+  - PII such as full legal name, exact birth date, academic institution name, portfolio URL, and GitHub handle are strictly stripped to prevent unnecessary persistence of sensitive user data.
+  - `detailed_findings` stores an array of `RequirementFinding` objects with structured `evidence_status` (`VERIFIED_FRESH`, `MISSING_EVIDENCE`, `STALE_EVIDENCE`, `LOW_CONFIDENCE`, `INVALID_SOURCE`, `CONTRADICTORY_EVIDENCE`) and citations referencing verified, active `opportunity_sources`.
 
 ```sql
 CREATE TABLE public.eligibility_assessments (

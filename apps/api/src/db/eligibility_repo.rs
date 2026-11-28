@@ -70,15 +70,17 @@ pub async fn get_evidence_for_opportunity_rules(
             e.source_id,
             s.canonical_url AS source_url,
             s.source_title,
+            s.verification_status AS source_verification_status,
             e.verbatim_text,
             e.section_reference,
             e.confidence_level,
             e.verified_at
         FROM public.requirement_evidence e
         JOIN public.opportunity_sources s ON s.id = e.source_id
-        WHERE e.opportunity_id = $1 OR e.eligibility_rule_id IN (
+        WHERE (e.opportunity_id = $1 OR e.eligibility_rule_id IN (
             SELECT r.id FROM public.eligibility_rules r WHERE r.opportunity_id = $1
-        )
+        ))
+        AND s.verification_status != 'rejected'
         ORDER BY e.created_at ASC
         "#,
     )
@@ -100,6 +102,7 @@ pub async fn get_evidence_for_opportunity_rules(
                 source_id: row.try_get("source_id").map_err(|_| DbError::QueryError)?,
                 source_url: row.try_get("source_url").ok(),
                 source_title: row.try_get("source_title").ok(),
+                source_verification_status: row.try_get("source_verification_status").ok(),
                 verbatim_text: row.try_get("verbatim_text").map_err(|_| DbError::QueryError)?,
                 section_reference: row.try_get("section_reference").ok(),
                 confidence_level: row.try_get("confidence_level").map_err(|_| DbError::QueryError)?,
