@@ -3,6 +3,7 @@
 //! Provides connection pooling, migration execution, and transaction-local identity propagation
 //! for PostgreSQL with Row-Level Security (RLS) enforcement.
 
+pub mod eligibility_repo;
 pub mod opportunity_repo;
 pub mod profile_repo;
 

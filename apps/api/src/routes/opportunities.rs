@@ -1,12 +1,13 @@
 //! Public opportunity discovery and detail endpoints.
 
 use crate::auth::{AdminIdentity, AuthUser};
-use crate::db::opportunity_repo;
+use crate::db::{eligibility_repo, opportunity_repo, profile_repo, set_transaction_identity};
 use crate::error::ApiError;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::Json;
+use chrono::Utc;
 use domain::{OpportunityDetail, OpportunityListQuery, OpportunitySummary};
 use serde::Serialize;
 use sqlx::PgPool;
@@ -139,6 +140,106 @@ pub async fn get_opportunity_evidence(
         Some(detail) => Ok((StatusCode::OK, Json(detail.evidence))),
         None => Err(ApiError::NotFound(
             "Opportunity not found or unavailable.".to_string(),
+        )),
+    }
+}
+
+/// POST /api/v1/opportunities/:id_or_slug/eligibility-assessment
+///
+/// Runs deterministic, evidence-backed eligibility evaluation comparing the authenticated
+/// competitor's profile against the opportunity's rules. Persists and returns the assessment.
+pub async fn assess_eligibility(
+    State(pool): State<PgPool>,
+    auth_user: AuthUser,
+    Path(id_or_slug): Path<String>,
+) -> Result<impl IntoResponse, ApiError> {
+    let user_id = auth_user.0.id;
+    let admin_identity = AdminIdentity::from_authenticated_user(&auth_user.0);
+
+    // 1. Resolve opportunity
+    let opp = opportunity_repo::get_opportunity_by_id_or_slug(
+        &pool,
+        &id_or_slug,
+        Some(user_id),
+        admin_identity.as_ref(),
+    )
+    .await?
+    .ok_or_else(|| ApiError::NotFound("Opportunity not found or unavailable.".to_string()))?;
+
+    // 2. Fetch user profile under transaction-scoped identity
+    let mut tx = pool.begin().await.map_err(|e| {
+        tracing::error!(error = %e, "Failed to start assessment transaction");
+        ApiError::Internal
+    })?;
+
+    set_transaction_identity(&mut tx, user_id).await.map_err(|e| {
+        tracing::error!(error = %e, "Failed to set transaction identity for assessment");
+        ApiError::Internal
+    })?;
+
+    let profile = profile_repo::get_profile_by_user_id(&mut tx, user_id)
+        .await?
+        .ok_or_else(|| {
+            ApiError::Validation(
+                "Competitor profile must be configured before running an eligibility assessment. Please update your profile.".to_string(),
+            )
+        })?;
+
+    // 3. Fetch rules and evidence
+    let rules = eligibility_repo::get_rules_for_opportunity(&pool, opp.opportunity.id).await?;
+    let evidence_map = eligibility_repo::get_evidence_for_opportunity_rules(&pool, opp.opportunity.id).await?;
+
+    // 4. Deterministic evaluation in domain
+    let now = Utc::now();
+    let assessment = domain::eligibility::evaluate_assessment(
+        user_id,
+        opp.opportunity.id,
+        &rules,
+        &evidence_map,
+        &profile,
+        now,
+    );
+
+    // 5. Persist assessment
+    eligibility_repo::save_assessment(&mut tx, &assessment).await?;
+    tx.commit().await.map_err(|e| {
+        tracing::error!(error = %e, "Failed to commit assessment transaction");
+        ApiError::Internal
+    })?;
+
+    Ok((StatusCode::OK, Json(assessment)))
+}
+
+/// GET /api/v1/opportunities/:id_or_slug/eligibility-assessment
+///
+/// Fetches existing persisted eligibility assessment for the authenticated user.
+pub async fn get_eligibility_assessment(
+    State(pool): State<PgPool>,
+    auth_user: AuthUser,
+    Path(id_or_slug): Path<String>,
+) -> Result<impl IntoResponse, ApiError> {
+    let user_id = auth_user.0.id;
+    let admin_identity = AdminIdentity::from_authenticated_user(&auth_user.0);
+
+    let opp = opportunity_repo::get_opportunity_by_id_or_slug(
+        &pool,
+        &id_or_slug,
+        Some(user_id),
+        admin_identity.as_ref(),
+    )
+    .await?
+    .ok_or_else(|| ApiError::NotFound("Opportunity not found or unavailable.".to_string()))?;
+
+    let mut tx = pool.begin().await.map_err(|_| ApiError::Internal)?;
+    set_transaction_identity(&mut tx, user_id).await.map_err(|_| ApiError::Internal)?;
+
+    let assessment = eligibility_repo::get_assessment(&mut tx, user_id, opp.opportunity.id).await?;
+    tx.commit().await.map_err(|_| ApiError::Internal)?;
+
+    match assessment {
+        Some(a) => Ok((StatusCode::OK, Json(a))),
+        None => Err(ApiError::NotFound(
+            "No eligibility assessment found for this opportunity. Run evaluation first.".to_string(),
         )),
     }
 }

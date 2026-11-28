@@ -353,3 +353,86 @@ export async function fetchSavedOpportunities(
 
   return handleResponse<SavedOpportunityItem[]>(res);
 }
+
+export type AssessmentStatus = "ELIGIBLE" | "INELIGIBLE" | "NEEDS_VERIFICATION";
+
+export type RequirementOutcome =
+  | "SATISFIED"
+  | "NOT_SATISFIED"
+  | "UNKNOWN"
+  | "NEEDS_MANUAL_REVIEW";
+
+export interface RuleEvidenceFinding {
+  evidence_id: string;
+  source_id: string;
+  source_url?: string | null;
+  source_title?: string | null;
+  verbatim_text: string;
+  section_reference?: string | null;
+  confidence_level: string;
+  verified_at: string;
+}
+
+export interface RequirementFinding {
+  rule_id: string;
+  rule_category: string;
+  description: string;
+  is_mandatory: boolean;
+  outcome: RequirementOutcome;
+  reason: string;
+  missing_fields: string[];
+  evidence: RuleEvidenceFinding[];
+  has_evidence: boolean;
+}
+
+export interface EligibilityAssessment {
+  id: string;
+  user_id: string;
+  opportunity_id: string;
+  status: AssessmentStatus;
+  summary_reason: string;
+  detailed_findings: RequirementFinding[];
+  evaluated_at: string;
+}
+
+/**
+ * Triggers a deterministic eligibility assessment for the authenticated competitor.
+ */
+export async function evaluateEligibilityAssessment(
+  idOrSlug: string,
+  token?: string | null
+): Promise<EligibilityAssessment> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/opportunities/${encodeURIComponent(idOrSlug)}/eligibility-assessment`;
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers: buildHeaders(token),
+    cache: "no-store",
+  });
+
+  return handleResponse<EligibilityAssessment>(res);
+}
+
+/**
+ * Fetches an existing eligibility assessment for the authenticated user if previously run.
+ */
+export async function fetchEligibilityAssessment(
+  idOrSlug: string,
+  token?: string | null
+): Promise<EligibilityAssessment | null> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/opportunities/${encodeURIComponent(idOrSlug)}/eligibility-assessment`;
+
+  const res = await fetch(url, {
+    method: "GET",
+    headers: buildHeaders(token),
+    cache: "no-store",
+  });
+
+  if (res.status === 404) {
+    return null;
+  }
+
+  return handleResponse<EligibilityAssessment>(res);
+}

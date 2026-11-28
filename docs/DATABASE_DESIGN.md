@@ -565,11 +565,21 @@ CREATE POLICY "Users access own profile" ON public.user_profiles
     USING (user_id = public.current_user_id())
     WITH CHECK (user_id = public.current_user_id());
 
--- 4. Assessments & Matches
+-- 4. Assessments & Matches (Migration 0004 & Migration 0007 Hardening)
 CREATE POLICY "Users access own assessments" ON public.eligibility_assessments
     FOR ALL TO authenticated
     USING (user_id = public.current_user_id())
     WITH CHECK (user_id = public.current_user_id());
+
+CREATE POLICY "Backend user manages own assessments" ON public.eligibility_assessments
+    FOR ALL TO hackforge_backend
+    USING (user_id = public.current_user_id())
+    WITH CHECK (user_id = public.current_user_id());
+
+CREATE POLICY "Admin manages all assessments" ON public.eligibility_assessments
+    FOR ALL TO hackforge_backend
+    USING (public.is_admin_transaction())
+    WITH CHECK (public.is_admin_transaction());
 
 CREATE POLICY "Users access own match scores" ON public.match_scores
     FOR ALL TO authenticated

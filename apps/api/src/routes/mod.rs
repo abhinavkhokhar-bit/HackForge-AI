@@ -86,6 +86,10 @@ pub fn create_router(
                 post(saved_opportunities::save_by_path_id)
                     .delete(saved_opportunities::delete_by_path_id),
             )
+            .route(
+                "/api/v1/opportunities/:id/eligibility-assessment",
+                post(opportunities::assess_eligibility).get(opportunities::get_eligibility_assessment),
+            )
             .with_state(pg_pool.clone())
             .layer(axum::middleware::from_fn_with_state(
                 auth_service.clone(),

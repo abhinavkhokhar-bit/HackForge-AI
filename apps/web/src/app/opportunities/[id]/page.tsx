@@ -7,6 +7,9 @@ import {
   OpportunityDetail,
   saveOpportunity,
   removeSavedOpportunity,
+  fetchEligibilityAssessment,
+  evaluateEligibilityAssessment,
+  EligibilityAssessment,
 } from "../../../lib/api";
 
 export default function OpportunityDetailPage({
@@ -20,6 +23,9 @@ export default function OpportunityDetailPage({
   const [detail, setDetail] = useState<OpportunityDetail | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [assessment, setAssessment] = useState<EligibilityAssessment | null>(null);
+  const [isEvaluating, setIsEvaluating] = useState<boolean>(false);
+  const [assessmentError, setAssessmentError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
   useEffect(() => {
@@ -29,7 +35,17 @@ export default function OpportunityDetailPage({
 
     fetchOpportunityDetail(idOrSlug)
       .then((data) => {
-        if (isMounted) setDetail(data);
+        if (isMounted) {
+          setDetail(data);
+          // Attempt to load existing assessment
+          fetchEligibilityAssessment(data.id)
+            .then((existing) => {
+              if (isMounted && existing) setAssessment(existing);
+            })
+            .catch(() => {
+              // Unauthenticated or not yet assessed; silent fallback
+            });
+        }
       })
       .catch((err: unknown) => {
         if (isMounted) {
@@ -46,6 +62,23 @@ export default function OpportunityDetailPage({
       isMounted = false;
     };
   }, [idOrSlug]);
+
+  const handleEvaluateEligibility = async () => {
+    if (!detail) return;
+    setIsEvaluating(true);
+    setAssessmentError(null);
+
+    try {
+      const result = await evaluateEligibilityAssessment(detail.id);
+      setAssessment(result);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Failed to evaluate eligibility";
+      setAssessmentError(msg);
+    } finally {
+      setIsEvaluating(false);
+    }
+  };
 
   const handleToggleSave = async () => {
     if (!detail) return;
@@ -281,6 +314,204 @@ export default function OpportunityDetailPage({
           </div>
         </section>
       )}
+
+      {/* Deterministic Eligibility Assessment Section */}
+      <section className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="text-lg font-bold tracking-tight text-foreground font-mono uppercase text-xs">
+              Deterministic Eligibility Assessment
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Audit your competitor profile against verified organizer requirements with zero non-deterministic guessing.
+            </p>
+          </div>
+
+          <button
+            onClick={handleEvaluateEligibility}
+            disabled={isEvaluating}
+            className="px-4 py-2 text-xs font-semibold rounded-lg bg-foreground text-background hover:opacity-90 disabled:opacity-50 transition-all flex items-center justify-center gap-2 shadow-sm self-start sm:self-auto"
+          >
+            {isEvaluating ? (
+              <>
+                <span className="w-3 h-3 border-2 border-background border-t-transparent rounded-full animate-spin"></span>
+                <span>Auditing Profile...</span>
+              </>
+            ) : (
+              <>
+                <span>⚡</span>
+                <span>{assessment ? "Re-evaluate Eligibility" : "Evaluate My Eligibility"}</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {assessmentError && (
+          <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-500/5 text-xs text-rose-600 dark:text-rose-400 space-y-1">
+            <p className="font-semibold">Unable to Complete Evaluation</p>
+            <p>{assessmentError}</p>
+            {assessmentError.toLowerCase().includes("profile") && (
+              <p className="pt-1">
+                <Link href="/profile" className="underline font-semibold hover:text-foreground">
+                  &rarr; Go to User Profile to configure your details
+                </Link>
+              </p>
+            )}
+          </div>
+        )}
+
+        {assessment ? (
+          <div className="space-y-4">
+            {/* Overall Status Banner */}
+            <div
+              className={`p-5 rounded-2xl border transition-all ${
+                assessment.status === "ELIGIBLE"
+                  ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-950 dark:text-emerald-100"
+                  : assessment.status === "INELIGIBLE"
+                  ? "border-rose-500/40 bg-rose-500/10 text-rose-950 dark:text-rose-100"
+                  : "border-amber-500/40 bg-amber-500/10 text-amber-950 dark:text-amber-100"
+              }`}
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`font-mono text-xs font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider ${
+                        assessment.status === "ELIGIBLE"
+                          ? "bg-emerald-600 text-white"
+                          : assessment.status === "INELIGIBLE"
+                          ? "bg-rose-600 text-white"
+                          : "bg-amber-600 text-white"
+                      }`}
+                    >
+                      {assessment.status.replace("_", " ")}
+                    </span>
+                    <span className="text-[11px] font-mono text-muted-foreground">
+                      Audited {formatDate(assessment.evaluated_at)}
+                    </span>
+                  </div>
+                  <p className="text-sm font-semibold text-foreground pt-1">
+                    {assessment.summary_reason}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Individual Requirement Findings */}
+            <div className="space-y-3">
+              <h3 className="text-xs font-mono uppercase text-muted-foreground tracking-wider">
+                Requirement Breakdown ({assessment.detailed_findings.length} Evaluated)
+              </h3>
+
+              {assessment.detailed_findings.map((finding) => (
+                <div
+                  key={finding.rule_id}
+                  className="p-4 rounded-xl border border-border bg-card/40 space-y-3 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[10px] uppercase px-2 py-0.5 rounded bg-muted text-foreground font-semibold">
+                        {finding.rule_category.replace("_", " ")}
+                      </span>
+                      {finding.is_mandatory && (
+                        <span className="font-mono text-[9px] uppercase px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-600 border border-rose-500/20 font-medium">
+                          Mandatory
+                        </span>
+                      )}
+                    </div>
+
+                    <span
+                      className={`font-mono text-[10px] uppercase font-bold px-2 py-0.5 rounded-full border ${
+                        finding.outcome === "SATISFIED"
+                          ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                          : finding.outcome === "NOT_SATISFIED"
+                          ? "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30"
+                          : finding.outcome === "UNKNOWN"
+                          ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30"
+                          : "bg-purple-500/15 text-purple-600 dark:text-purple-400 border-purple-500/30"
+                      }`}
+                    >
+                      {finding.outcome.replace("_", " ")}
+                    </span>
+                  </div>
+
+                  <div>
+                    <p className="font-semibold text-foreground text-sm">{finding.description}</p>
+                    <p className="text-muted-foreground mt-1 leading-relaxed">{finding.reason}</p>
+                  </div>
+
+                  {/* Missing Profile Fields Alert */}
+                  {finding.missing_fields && finding.missing_fields.length > 0 && (
+                    <div className="p-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-200 flex items-center justify-between text-[11px]">
+                      <span>
+                        Missing from profile:{" "}
+                        <strong className="font-mono">
+                          {finding.missing_fields.join(", ")}
+                        </strong>
+                      </span>
+                      <Link href="/profile" className="underline font-semibold hover:text-foreground">
+                        Update Profile &rarr;
+                      </Link>
+                    </div>
+                  )}
+
+                  {/* Linked Evidence Citation */}
+                  {finding.evidence && finding.evidence.length > 0 ? (
+                    <div className="border-t border-border/60 pt-2 space-y-1.5">
+                      <span className="font-mono text-[10px] uppercase text-muted-foreground">
+                        Supporting Evidence Citation:
+                      </span>
+                      {finding.evidence.map((ev) => (
+                        <div key={ev.evidence_id} className="border-l-2 border-foreground/30 pl-3 space-y-1">
+                          <blockquote className="italic text-foreground text-[11px]">
+                            &ldquo;{ev.verbatim_text}&rdquo;
+                          </blockquote>
+                          <div className="flex items-center gap-2 text-[10px] text-muted-foreground font-mono">
+                            {ev.section_reference && <span>Section: {ev.section_reference}</span>}
+                            <span>•</span>
+                            <span>Confidence: {ev.confidence_level}</span>
+                            {ev.source_url && (
+                              <>
+                                <span>•</span>
+                                <a
+                                  href={ev.source_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="underline text-foreground"
+                                >
+                                  Source Link &nearr;
+                                </a>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="text-[10px] font-mono text-muted-foreground italic">
+                      No primary evidence citation attached to this rule.
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* Informational Disclaimer */}
+            <p className="text-[11px] text-muted-foreground italic border-t border-border/60 pt-3">
+              Disclaimer: Eligibility assessments are calculated deterministically by HackForge AI using public rules and competitor profile data. Final acceptance is determined exclusively by the opportunity organizer.
+            </p>
+          </div>
+        ) : (
+          <div className="p-6 rounded-xl border border-dashed border-border text-center space-y-2">
+            <p className="text-xs font-medium text-foreground">
+              No eligibility audit run yet for your profile.
+            </p>
+            <p className="text-[11px] text-muted-foreground max-w-md mx-auto">
+              Click &ldquo;Evaluate My Eligibility&rdquo; above to cross-reference your profile attributes against verified organizer requirements.
+            </p>
+          </div>
+        )}
+      </section>
 
       {/* Verified Requirement Evidence Section */}
       <section className="space-y-4">

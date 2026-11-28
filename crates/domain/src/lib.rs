@@ -5,10 +5,16 @@
 //! and third-party AI provider SDKs.
 
 pub mod auth;
+pub mod eligibility;
 pub mod opportunity;
 pub mod profile;
 
 pub use auth::{AuthenticatedUser, JwtAlgorithm};
+pub use eligibility::{
+    calculate_age, evaluate_assessment, evaluate_rule, AssessmentStatus, EligibilityAssessment,
+    EligibilityRule, RequirementFinding, RequirementOutcome, RuleCategory, RuleEvidenceFinding,
+    RuleOperator,
+};
 pub use opportunity::{
     CreateEvidenceRequest, CreateOpportunityRequest, CreateSourceRequest, Opportunity,
     OpportunityCategory, OpportunityDetail, OpportunityFormat, OpportunityListQuery,

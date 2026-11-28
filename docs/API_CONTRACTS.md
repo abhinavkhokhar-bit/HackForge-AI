@@ -387,3 +387,60 @@ Protected endpoints require a valid Supabase JWT in the `Authorization: Bearer <
   "updated_at": "2026-11-24T18:43:00Z"
 }
 ```
+
+---
+
+### 2.7 Deterministic Eligibility Assessment Endpoints (Prompt 06)
+
+#### `POST /api/v1/opportunities/{id}/eligibility-assessment`
+- **Auth:** Authenticated User (Bearer JWT with `role = "authenticated"`)
+- **Description:** Runs a deterministic, evidence-backed eligibility evaluation comparing the authenticated user's profile against the opportunity's rules. Stores the result in `public.eligibility_assessments` (upserting on `(user_id, opportunity_id)`).
+- **Critical Invariant:** Missing, unknown, ambiguous, stale, or unsupported profile attributes never satisfy a requirement (`UNKNOWN` / `NEEDS_VERIFICATION`).
+- **Response `200 OK`:**
+```json
+{
+  "id": "e1111111-1111-4111-8111-111111111111",
+  "user_id": "11111111-1111-4111-8111-111111111111",
+  "opportunity_id": "c1f7b779-1bf4-4f68-98e3-0d5b4528148e",
+  "status": "ELIGIBLE",
+  "summary_reason": "Eligible: Competitor satisfies all verified eligibility requirements.",
+  "detailed_findings": [
+    {
+      "rule_id": "b3e34b97-8d26-4d16-95ff-31295fc3a63e",
+      "rule_category": "team_size",
+      "description": "Teams must consist of 1 to 4 individuals.",
+      "is_mandatory": true,
+      "outcome": "UNKNOWN",
+      "reason": "Team size context is not specified in user profile; verify team composition upon registration.",
+      "missing_fields": ["team_size"],
+      "evidence": [
+        {
+          "evidence_id": "e5c6b7a8-1234-4567-89ab-cdef01234567",
+          "source_id": "a1b2c3d4-1234-4567-89ab-cdef01234567",
+          "source_url": "https://hackmit.org/rules",
+          "source_title": "HackMIT Official Participation Guide",
+          "verbatim_text": "Teams may consist of up to 4 students.",
+          "section_reference": "Section 3.1 - Team Formations",
+          "confidence_level": "high",
+          "verified_at": "2026-11-27T00:00:00Z"
+        }
+      ],
+      "has_evidence": true
+    }
+  ],
+  "evaluated_at": "2026-11-28T15:50:00Z",
+  "profile_snapshot": {
+    "country_code": "US",
+    "birth_date": "2000-05-15",
+    "is_student": true
+  }
+}
+```
+- **Response `404 Not Found` (RFC 7807):** Opportunity does not exist or is not public.
+- **Response `422 Unprocessable Entity` (RFC 7807):** Profile has not yet been created for this user.
+
+#### `GET /api/v1/opportunities/{id}/eligibility-assessment`
+- **Auth:** Authenticated User
+- **Description:** Retrieves the latest persisted eligibility assessment for the authenticated user on this opportunity.
+- **Response `200 OK`:** Assessment object as above.
+- **Response `404 Not Found`:** No assessment has been run yet for this opportunity.
