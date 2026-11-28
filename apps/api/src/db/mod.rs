@@ -156,9 +156,11 @@ pub async fn set_anonymous_transaction_identity(
 ///
 /// Required by PostgreSQL RLS policy `admin_manage_*` via `public.is_admin_transaction()`.
 /// All settings are discarded automatically on transaction commit or rollback.
-pub async fn set_admin_transaction_identity(
+///
+/// Constrained by `AdminIdentity` proof token; restricted to `pub(crate)` visibility.
+pub(crate) async fn set_admin_transaction_identity(
     tx: &mut Transaction<'_, Postgres>,
-    admin_user_id: Uuid,
+    admin: &crate::auth::AdminIdentity,
 ) -> Result<(), DbError> {
     sqlx::query("SET LOCAL ROLE hackforge_backend")
         .execute(&mut **tx)
@@ -169,7 +171,7 @@ pub async fn set_admin_transaction_identity(
         })?;
 
     sqlx::query("SELECT set_config('request.jwt.claim.sub', $1, true)")
-        .bind(admin_user_id.to_string())
+        .bind(admin.id().to_string())
         .execute(&mut **tx)
         .await
         .map_err(|e| {

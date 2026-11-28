@@ -1,6 +1,6 @@
 //! Public opportunity discovery and detail endpoints.
 
-use crate::auth::AuthUser;
+use crate::auth::{AdminIdentity, AuthUser};
 use crate::db::opportunity_repo;
 use crate::error::ApiError;
 use axum::extract::{Path, Query, State};
@@ -71,13 +71,13 @@ pub async fn get_opportunity_detail(
     Path(id_or_slug): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
     let current_user_id = auth_user.as_ref().map(|u| u.0.id);
-    let is_admin = auth_user.as_ref().map_or(false, |u| u.0.is_admin);
+    let admin_identity = auth_user.as_ref().and_then(|u| AdminIdentity::from_authenticated_user(&u.0));
 
     let opp = opportunity_repo::get_opportunity_by_id_or_slug(
         &pool,
         &id_or_slug,
         current_user_id,
-        is_admin,
+        admin_identity.as_ref(),
     )
     .await?;
 
@@ -98,13 +98,13 @@ pub async fn get_opportunity_sources(
     Path(id_or_slug): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
     let current_user_id = auth_user.as_ref().map(|u| u.0.id);
-    let is_admin = auth_user.as_ref().map_or(false, |u| u.0.is_admin);
+    let admin_identity = auth_user.as_ref().and_then(|u| AdminIdentity::from_authenticated_user(&u.0));
 
     let opp = opportunity_repo::get_opportunity_by_id_or_slug(
         &pool,
         &id_or_slug,
         current_user_id,
-        is_admin,
+        admin_identity.as_ref(),
     )
     .await?;
 
@@ -125,13 +125,13 @@ pub async fn get_opportunity_evidence(
     Path(id_or_slug): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
     let current_user_id = auth_user.as_ref().map(|u| u.0.id);
-    let is_admin = auth_user.as_ref().map_or(false, |u| u.0.is_admin);
+    let admin_identity = auth_user.as_ref().and_then(|u| AdminIdentity::from_authenticated_user(&u.0));
 
     let opp = opportunity_repo::get_opportunity_by_id_or_slug(
         &pool,
         &id_or_slug,
         current_user_id,
-        is_admin,
+        admin_identity.as_ref(),
     )
     .await?;
 

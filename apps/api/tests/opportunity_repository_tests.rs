@@ -5,13 +5,14 @@
 //! 2. Draft and cancelled opportunities are never disclosed to non-admin callers.
 //! 3. Saved opportunities are scoped exclusively to the authenticated user.
 //! 4. Sources and requirement evidence respect the parent opportunity's public visibility.
-//! 5. Administrative opportunity creation, publishing, and archiving workflows.
+//! 5. Administrative opportunity creation, publishing, and archiving workflows require verified `AdminIdentity`.
 
+use api::auth::AdminIdentity;
 use api::db::opportunity_repo;
 use chrono::Utc;
 use domain::{
-    CreateEvidenceRequest, CreateOpportunityRequest, CreateSourceRequest, OpportunityCategory,
-    OpportunityFormat, OpportunityListQuery, OpportunityStatus, SourceType,
+    AuthenticatedUser, CreateEvidenceRequest, CreateOpportunityRequest, CreateSourceRequest,
+    OpportunityCategory, OpportunityFormat, OpportunityListQuery, OpportunityStatus, SourceType,
     SourceVerificationStatus,
 };
 use sqlx::PgPool;
@@ -50,12 +51,12 @@ async fn test_list_public_opportunities_excludes_draft(pool: PgPool) {
     let pub_req = sample_create_opportunity_request("Public Active Challenge", OpportunityStatus::Active);
     let draft_req = sample_create_opportunity_request("Confidential Draft Challenge", OpportunityStatus::Draft);
 
-    let admin_id = Uuid::new_v4();
-    let pub_opp = opportunity_repo::admin_create_opportunity(&pool, admin_id, &pub_req, "Curator")
+    let admin = AdminIdentity::for_test(Uuid::new_v4());
+    let pub_opp = opportunity_repo::admin_create_opportunity(&pool, &admin, &pub_req, "Curator")
         .await
         .expect("Admin create published failed");
 
-    let _draft_opp = opportunity_repo::admin_create_opportunity(&pool, admin_id, &draft_req, "Curator")
+    let _draft_opp = opportunity_repo::admin_create_opportunity(&pool, &admin, &draft_req, "Curator")
         .await
         .expect("Admin create draft failed");
 
@@ -77,9 +78,9 @@ async fn test_list_public_opportunities_excludes_draft(pool: PgPool) {
 #[sqlx::test(migrations = "./migrations")]
 async fn test_get_opportunity_privacy_boundary(pool: PgPool) {
     // Create draft opportunity
-    let admin_id = Uuid::new_v4();
+    let admin = AdminIdentity::for_test(Uuid::new_v4());
     let draft_req = sample_create_opportunity_request("Internal Draft 2027", OpportunityStatus::Draft);
-    let draft = opportunity_repo::admin_create_opportunity(&pool, admin_id, &draft_req, "Curator")
+    let draft = opportunity_repo::admin_create_opportunity(&pool, &admin, &draft_req, "Curator")
         .await
         .expect("Create draft failed");
 
@@ -88,7 +89,7 @@ async fn test_get_opportunity_privacy_boundary(pool: PgPool) {
         &pool,
         &draft.id.to_string(),
         None,
-        false, // Not admin
+        None, // Not admin
     )
     .await
     .expect("Query failed");
@@ -103,7 +104,7 @@ async fn test_get_opportunity_privacy_boundary(pool: PgPool) {
         &pool,
         &draft.id.to_string(),
         None,
-        true, // Admin
+        Some(&admin), // Verified admin identity
     )
     .await
     .expect("Admin query failed");
@@ -121,9 +122,9 @@ async fn test_saved_opportunities_user_isolation(pool: PgPool) {
     let user_b = Uuid::new_v4();
 
     // Create a published opportunity
-    let admin_id = Uuid::new_v4();
+    let admin = AdminIdentity::for_test(Uuid::new_v4());
     let pub_req = sample_create_opportunity_request("Bookmarkable Hackathon", OpportunityStatus::Active);
-    let opp = opportunity_repo::admin_create_opportunity(&pool, admin_id, &pub_req, "Curator")
+    let opp = opportunity_repo::admin_create_opportunity(&pool, &admin, &pub_req, "Curator")
         .await
         .expect("Create opp failed");
 
@@ -183,9 +184,9 @@ async fn test_cannot_save_draft_opportunity(pool: PgPool) {
     let user_a = Uuid::new_v4();
 
     // Create a draft opportunity
-    let admin_id = Uuid::new_v4();
+    let admin = AdminIdentity::for_test(Uuid::new_v4());
     let draft_req = sample_create_opportunity_request("Secret Draft Challenge", OpportunityStatus::Draft);
-    let draft_opp = opportunity_repo::admin_create_opportunity(&pool, admin_id, &draft_req, "Curator")
+    let draft_opp = opportunity_repo::admin_create_opportunity(&pool, &admin, &draft_req, "Curator")
         .await
         .expect("Create draft failed");
 
@@ -207,11 +208,11 @@ async fn test_cannot_save_draft_opportunity(pool: PgPool) {
 
 #[sqlx::test(migrations = "./migrations")]
 async fn test_source_and_evidence_curation_lifecycle(pool: PgPool) {
-    let admin_id = Uuid::new_v4();
+    let admin = AdminIdentity::for_test(Uuid::new_v4());
 
     // 1. Create published opportunity
     let pub_req = sample_create_opportunity_request("Evidence Verified Challenge", OpportunityStatus::Active);
-    let opp = opportunity_repo::admin_create_opportunity(&pool, admin_id, &pub_req, "Curator")
+    let opp = opportunity_repo::admin_create_opportunity(&pool, &admin, &pub_req, "Curator")
         .await
         .expect("Create opp failed");
 
@@ -225,7 +226,7 @@ async fn test_source_and_evidence_curation_lifecycle(pool: PgPool) {
         notes: Some("Primary source for eligibility clauses".to_string()),
     };
 
-    let source = opportunity_repo::admin_add_source(&pool, admin_id, opp.id, &source_req)
+    let source = opportunity_repo::admin_add_source(&pool, &admin, opp.id, &source_req)
         .await
         .expect("Add source failed");
 
@@ -241,7 +242,7 @@ async fn test_source_and_evidence_curation_lifecycle(pool: PgPool) {
         confidence_level: Some("high".to_string()),
     };
 
-    let evidence = opportunity_repo::admin_add_evidence(&pool, admin_id, opp.id, &evidence_req)
+    let evidence = opportunity_repo::admin_add_evidence(&pool, &admin, opp.id, &evidence_req)
         .await
         .expect("Add evidence failed");
 
@@ -253,7 +254,7 @@ async fn test_source_and_evidence_curation_lifecycle(pool: PgPool) {
         &pool,
         &opp.id.to_string(),
         None,
-        false,
+        None,
     )
     .await
     .expect("Get detail failed")
@@ -267,11 +268,11 @@ async fn test_source_and_evidence_curation_lifecycle(pool: PgPool) {
 
 #[sqlx::test(migrations = "./migrations")]
 async fn test_admin_publish_and_archive_lifecycle(pool: PgPool) {
-    let admin_id = Uuid::new_v4();
+    let admin = AdminIdentity::for_test(Uuid::new_v4());
 
     // 1. Create a draft opportunity
     let draft_req = sample_create_opportunity_request("Lifecycle Opportunity", OpportunityStatus::Draft);
-    let opp = opportunity_repo::admin_create_opportunity(&pool, admin_id, &draft_req, "Curator")
+    let opp = opportunity_repo::admin_create_opportunity(&pool, &admin, &draft_req, "Curator")
         .await
         .expect("Create draft failed");
 
@@ -279,7 +280,7 @@ async fn test_admin_publish_and_archive_lifecycle(pool: PgPool) {
     assert!(opp.published_at.is_none());
 
     // 2. Admin publishes opportunity
-    let published = opportunity_repo::admin_set_status(&pool, admin_id, opp.id, OpportunityStatus::Published)
+    let published = opportunity_repo::admin_set_status(&pool, &admin, opp.id, OpportunityStatus::Published)
         .await
         .expect("Publish failed")
         .expect("Opportunity should exist");
@@ -288,7 +289,7 @@ async fn test_admin_publish_and_archive_lifecycle(pool: PgPool) {
     assert!(published.published_at.is_some());
 
     // 3. Admin archives opportunity
-    let archived = opportunity_repo::admin_set_status(&pool, admin_id, opp.id, OpportunityStatus::Archived)
+    let archived = opportunity_repo::admin_set_status(&pool, &admin, opp.id, OpportunityStatus::Archived)
         .await
         .expect("Archive failed")
         .expect("Opportunity should exist");
@@ -300,7 +301,7 @@ async fn test_admin_publish_and_archive_lifecycle(pool: PgPool) {
         &pool,
         &opp.id.to_string(),
         None,
-        false,
+        None,
     )
     .await
     .expect("Public query failed");
@@ -310,14 +311,14 @@ async fn test_admin_publish_and_archive_lifecycle(pool: PgPool) {
 
 #[sqlx::test(migrations = "./migrations")]
 async fn test_list_public_opportunities_location_and_remote_filters(pool: PgPool) {
-    let admin_id = Uuid::new_v4();
+    let admin = AdminIdentity::for_test(Uuid::new_v4());
 
     // 1. Create online opportunity in Tokyo, JP
     let mut tokyo_req = sample_create_opportunity_request("Tokyo AI Hack", OpportunityStatus::Published);
     tokyo_req.location_city = Some("Tokyo".to_string());
     tokyo_req.location_country_code = Some("JP".to_string());
     tokyo_req.format = OpportunityFormat::Online;
-    let tokyo_opp = opportunity_repo::admin_create_opportunity(&pool, admin_id, &tokyo_req, "Curator")
+    let tokyo_opp = opportunity_repo::admin_create_opportunity(&pool, &admin, &tokyo_req, "Curator")
         .await
         .expect("Create Tokyo opp failed");
 
@@ -326,7 +327,7 @@ async fn test_list_public_opportunities_location_and_remote_filters(pool: PgPool
     berlin_req.location_city = Some("Berlin".to_string());
     berlin_req.location_country_code = Some("DE".to_string());
     berlin_req.format = OpportunityFormat::InPerson;
-    let berlin_opp = opportunity_repo::admin_create_opportunity(&pool, admin_id, &berlin_req, "Curator")
+    let berlin_opp = opportunity_repo::admin_create_opportunity(&pool, &admin, &berlin_req, "Curator")
         .await
         .expect("Create Berlin opp failed");
 
@@ -335,7 +336,7 @@ async fn test_list_public_opportunities_location_and_remote_filters(pool: PgPool
         location: Some("Tokyo".to_string()),
         ..Default::default()
     };
-    let (loc_items, loc_total) = opportunity_repo::list_public_opportunities(&pool, &loc_query, None)
+    let (loc_items, _loc_total) = opportunity_repo::list_public_opportunities(&pool, &loc_query, None)
         .await
         .expect("List location failed");
     assert!(loc_items.iter().any(|i| i.id == tokyo_opp.id));
@@ -366,21 +367,21 @@ async fn test_list_public_opportunities_location_and_remote_filters(pool: PgPool
 
 #[sqlx::test(migrations = "./migrations")]
 async fn test_list_public_opportunities_excludes_cancelled_and_archived(pool: PgPool) {
-    let admin_id = Uuid::new_v4();
+    let admin = AdminIdentity::for_test(Uuid::new_v4());
 
     // 1. Create active, cancelled, and archived opportunities
     let active_req = sample_create_opportunity_request("Active Event", OpportunityStatus::Active);
-    let active_opp = opportunity_repo::admin_create_opportunity(&pool, admin_id, &active_req, "Curator")
+    let active_opp = opportunity_repo::admin_create_opportunity(&pool, &admin, &active_req, "Curator")
         .await
         .expect("Active opp failed");
 
     let cancelled_req = sample_create_opportunity_request("Cancelled Event", OpportunityStatus::Cancelled);
-    let cancelled_opp = opportunity_repo::admin_create_opportunity(&pool, admin_id, &cancelled_req, "Curator")
+    let cancelled_opp = opportunity_repo::admin_create_opportunity(&pool, &admin, &cancelled_req, "Curator")
         .await
         .expect("Cancelled opp failed");
 
     let archived_req = sample_create_opportunity_request("Archived Event", OpportunityStatus::Archived);
-    let archived_opp = opportunity_repo::admin_create_opportunity(&pool, admin_id, &archived_req, "Curator")
+    let archived_opp = opportunity_repo::admin_create_opportunity(&pool, &admin, &archived_req, "Curator")
         .await
         .expect("Archived opp failed");
 
@@ -395,12 +396,12 @@ async fn test_list_public_opportunities_excludes_cancelled_and_archived(pool: Pg
     assert!(!items.iter().any(|i| i.id == archived_opp.id), "Archived opp must be excluded");
 
     // 3. Query public detail for cancelled and archived
-    let cancelled_detail = opportunity_repo::get_opportunity_by_id_or_slug(&pool, &cancelled_opp.id.to_string(), None, false)
+    let cancelled_detail = opportunity_repo::get_opportunity_by_id_or_slug(&pool, &cancelled_opp.id.to_string(), None, None)
         .await
         .expect("Get cancelled failed");
     assert!(cancelled_detail.is_none(), "Cancelled opp must return None to public");
 
-    let archived_detail = opportunity_repo::get_opportunity_by_id_or_slug(&pool, &archived_opp.id.to_string(), None, false)
+    let archived_detail = opportunity_repo::get_opportunity_by_id_or_slug(&pool, &archived_opp.id.to_string(), None, None)
         .await
         .expect("Get archived failed");
     assert!(archived_detail.is_none(), "Archived opp must return None to public");
@@ -412,7 +413,7 @@ async fn test_database_enforced_admin_write_boundary(pool: PgPool) {
 
     // 1. Ordinary authenticated transaction attempts direct INSERT into opportunities
     let user_id = Uuid::new_v4();
-    crate::db::set_transaction_identity(&mut tx, user_id).await.unwrap();
+    api::db::set_transaction_identity(&mut tx, user_id).await.unwrap();
 
     let rogue_insert = sqlx::query(
         r#"
@@ -432,10 +433,10 @@ async fn test_database_enforced_admin_write_boundary(pool: PgPool) {
 
     tx.rollback().await.unwrap();
 
-    // 2. Verified admin transaction succeeds under database-enforced admin RLS
-    let admin_id = Uuid::new_v4();
+    // 2. Verified admin transaction succeeds under database-enforced admin RLS using AdminIdentity
+    let admin = AdminIdentity::for_test(Uuid::new_v4());
     let req = sample_create_opportunity_request("Authorized Admin Challenge", OpportunityStatus::Active);
-    let created = opportunity_repo::admin_create_opportunity(&pool, admin_id, &req, "Lead Curator")
+    let created = opportunity_repo::admin_create_opportunity(&pool, &admin, &req, "Lead Curator")
         .await
         .expect("Admin transaction must succeed under admin RLS policy");
 
@@ -444,23 +445,23 @@ async fn test_database_enforced_admin_write_boundary(pool: PgPool) {
 
 #[sqlx::test(migrations = "./migrations")]
 async fn test_client_status_filter_cannot_expand_whitelist(pool: PgPool) {
-    let admin_id = Uuid::new_v4();
+    let admin = AdminIdentity::for_test(Uuid::new_v4());
 
     // 1. Provision active, submission_closed, draft, cancelled, archived records
     let active_req = sample_create_opportunity_request("Public Active 2026", OpportunityStatus::Active);
-    let active = opportunity_repo::admin_create_opportunity(&pool, admin_id, &active_req, "Curator").await.unwrap();
+    let active = opportunity_repo::admin_create_opportunity(&pool, &admin, &active_req, "Curator").await.unwrap();
 
     let closed_req = sample_create_opportunity_request("Submission Closed 2026", OpportunityStatus::SubmissionClosed);
-    let closed = opportunity_repo::admin_create_opportunity(&pool, admin_id, &closed_req, "Curator").await.unwrap();
+    let closed = opportunity_repo::admin_create_opportunity(&pool, &admin, &closed_req, "Curator").await.unwrap();
 
     let draft_req = sample_create_opportunity_request("Draft Canary", OpportunityStatus::Draft);
-    let _draft = opportunity_repo::admin_create_opportunity(&pool, admin_id, &draft_req, "Curator").await.unwrap();
+    let _draft = opportunity_repo::admin_create_opportunity(&pool, &admin, &draft_req, "Curator").await.unwrap();
 
     let cancelled_req = sample_create_opportunity_request("Cancelled Canary", OpportunityStatus::Cancelled);
-    let _cancelled = opportunity_repo::admin_create_opportunity(&pool, admin_id, &cancelled_req, "Curator").await.unwrap();
+    let _cancelled = opportunity_repo::admin_create_opportunity(&pool, &admin, &cancelled_req, "Curator").await.unwrap();
 
     let archived_req = sample_create_opportunity_request("Archived Canary", OpportunityStatus::Archived);
-    let _archived = opportunity_repo::admin_create_opportunity(&pool, admin_id, &archived_req, "Curator").await.unwrap();
+    let _archived = opportunity_repo::admin_create_opportunity(&pool, &admin, &archived_req, "Curator").await.unwrap();
 
     // 2. Querying explicitly for hidden statuses MUST return zero records (not all records)
     let draft_query = OpportunityListQuery {
@@ -504,4 +505,16 @@ async fn test_client_status_filter_cannot_expand_whitelist(pool: PgPool) {
     let (active_items, active_total) = opportunity_repo::list_public_opportunities(&pool, &active_query, None).await.unwrap();
     assert!(active_total >= 1, "Querying status=active must find the active record");
     assert!(active_items.iter().any(|i| i.id == active.id));
+}
+
+#[test]
+fn test_ordinary_user_cannot_construct_admin_identity() {
+    let regular_user = AuthenticatedUser {
+        id: Uuid::new_v4(),
+        email: Some("user@hackforge.dev".to_string()),
+        is_admin: false,
+    };
+
+    let identity = AdminIdentity::from_authenticated_user(&regular_user);
+    assert!(identity.is_none(), "Ordinary user must not yield an AdminIdentity proof token");
 }

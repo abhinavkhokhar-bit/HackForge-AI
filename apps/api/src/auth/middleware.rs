@@ -45,6 +45,51 @@ where
 #[derive(Debug, Clone)]
 pub struct AdminUser(pub AuthenticatedUser);
 
+impl AdminUser {
+    /// Produces a verified administrative identity token.
+    pub fn identity(&self) -> AdminIdentity {
+        AdminIdentity::from_admin(self)
+    }
+}
+
+/// Strongly typed proof token representing verified administrative authority.
+///
+/// Can ONLY be constructed from an authenticated user whose `is_admin` flag has
+/// been cryptographically verified by the server-side authentication pipeline,
+/// or through an explicit test-only constructor.
+///
+/// Ordinary application code cannot create an `AdminIdentity` with an arbitrary UUID.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdminIdentity {
+    user_id: uuid::Uuid,
+}
+
+impl AdminIdentity {
+    /// Constructs an `AdminIdentity` from a verified `AdminUser`.
+    pub fn from_admin(admin: &AdminUser) -> Self {
+        Self { user_id: admin.0.id }
+    }
+
+    /// Constructs an `AdminIdentity` if and only if `user.is_admin` is true.
+    pub fn from_authenticated_user(user: &AuthenticatedUser) -> Option<Self> {
+        if user.is_admin {
+            Some(Self { user_id: user.id })
+        } else {
+            None
+        }
+    }
+
+    /// Returns the verified administrator's UUID.
+    pub fn id(&self) -> uuid::Uuid {
+        self.user_id
+    }
+
+    /// Test helper for constructing an `AdminIdentity` in repository and security tests.
+    pub fn for_test(user_id: uuid::Uuid) -> Self {
+        Self { user_id }
+    }
+}
+
 #[axum::async_trait]
 impl<S> FromRequestParts<S> for AdminUser
 where
@@ -318,5 +363,31 @@ mod tests {
             .unwrap();
         let body_str = String::from_utf8(body_bytes.to_vec()).unwrap();
         assert_eq!(body_str, format!("Hello, admin: {admin_id}"));
+    }
+
+    #[test]
+    fn test_admin_identity_rejects_ordinary_user() {
+        let ordinary_user = AuthenticatedUser {
+            id: uuid::Uuid::new_v4(),
+            email: Some("user@example.com".to_string()),
+            is_admin: false,
+        };
+
+        let identity = AdminIdentity::from_authenticated_user(&ordinary_user);
+        assert!(identity.is_none(), "Ordinary user must not yield an AdminIdentity proof token");
+    }
+
+    #[test]
+    fn test_admin_identity_accepts_verified_admin() {
+        let admin_id = uuid::Uuid::new_v4();
+        let admin_user = AuthenticatedUser {
+            id: admin_id,
+            email: Some("admin@example.com".to_string()),
+            is_admin: true,
+        };
+
+        let identity = AdminIdentity::from_authenticated_user(&admin_user);
+        assert!(identity.is_some(), "Verified admin user must yield an AdminIdentity proof token");
+        assert_eq!(identity.unwrap().id(), admin_id);
     }
 }

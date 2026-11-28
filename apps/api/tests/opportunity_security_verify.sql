@@ -8,7 +8,7 @@
 -- 4. Fail-closed client-supplied status filters (cannot bypass or expand whitelist)
 -- 5. Saved opportunities multi-tenant isolation
 -- 6. Protocol & check constraints
--- 7. Admin transaction operations (positive and negative boundaries)
+-- 7. Database-enforced admin authorization boundaries (negative & positive is_admin_transaction() cases)
 -- 8. Pool contamination prevention past COMMIT and ROLLBACK
 -- ==============================================================================
 
@@ -387,6 +387,51 @@ BEGIN
         RAISE NOTICE 'ASSERTION % PASSED: hackforge_backend with untrusted role CANNOT write', v_assertions;
     END;
 
+    -- Assertion 34: is_admin_transaction() returns FALSE when sub is empty (sub='', role='admin')
+    PERFORM set_config('request.jwt.claim.sub', '', true);
+    PERFORM set_config('request.jwt.claim.role', 'admin', true);
+    IF public.is_admin_transaction() THEN
+        RAISE EXCEPTION 'Assertion 34 FAILED: is_admin_transaction returned true for empty sub';
+    END IF;
+    v_assertions := v_assertions + 1;
+    RAISE NOTICE 'ASSERTION % PASSED: is_admin_transaction returns FALSE when sub is empty', v_assertions;
+
+    -- Assertion 35: is_admin_transaction() returns FALSE when role is empty (sub present, role='')
+    PERFORM set_config('request.jwt.claim.sub', v_admin_id::text, true);
+    PERFORM set_config('request.jwt.claim.role', '', true);
+    IF public.is_admin_transaction() THEN
+        RAISE EXCEPTION 'Assertion 35 FAILED: is_admin_transaction returned true for empty role';
+    END IF;
+    v_assertions := v_assertions + 1;
+    RAISE NOTICE 'ASSERTION % PASSED: is_admin_transaction returns FALSE when role is empty', v_assertions;
+
+    -- Assertion 36: is_admin_transaction() returns FALSE when role is 'authenticated'
+    PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
+    PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+    IF public.is_admin_transaction() THEN
+        RAISE EXCEPTION 'Assertion 36 FAILED: is_admin_transaction returned true for role=authenticated';
+    END IF;
+    v_assertions := v_assertions + 1;
+    RAISE NOTICE 'ASSERTION % PASSED: is_admin_transaction returns FALSE for role=authenticated', v_assertions;
+
+    -- Assertion 37: is_admin_transaction() returns FALSE when role is untrusted ('guest')
+    PERFORM set_config('request.jwt.claim.sub', v_user_a::text, true);
+    PERFORM set_config('request.jwt.claim.role', 'guest', true);
+    IF public.is_admin_transaction() THEN
+        RAISE EXCEPTION 'Assertion 37 FAILED: is_admin_transaction returned true for role=guest';
+    END IF;
+    v_assertions := v_assertions + 1;
+    RAISE NOTICE 'ASSERTION % PASSED: is_admin_transaction returns FALSE for untrusted role=guest', v_assertions;
+
+    -- Assertion 38: is_admin_transaction() returns TRUE when role is 'curator'
+    PERFORM set_config('request.jwt.claim.sub', v_admin_id::text, true);
+    PERFORM set_config('request.jwt.claim.role', 'curator', true);
+    IF NOT public.is_admin_transaction() THEN
+        RAISE EXCEPTION 'Assertion 38 FAILED: is_admin_transaction returned false for role=curator';
+    END IF;
+    v_assertions := v_assertions + 1;
+    RAISE NOTICE 'ASSERTION % PASSED: is_admin_transaction returns TRUE for role=curator', v_assertions;
+
     -- ==========================================================================
     -- GROUP 8: Saved Opportunities Multi-Tenant Isolation
     -- ==========================================================================
@@ -398,31 +443,31 @@ BEGIN
     VALUES ('aaaaaaaa-1111-4111-8111-111111111111', v_user_a, v_active_opp_id, 'User A private note', 'high')
     ON CONFLICT (user_id, opportunity_id) DO UPDATE SET notes = EXCLUDED.notes;
 
-    -- Assertion 34: User A can read own saved bookmark
+    -- Assertion 39: User A can read own saved bookmark
     SELECT COUNT(*) INTO v_count FROM public.saved_opportunities WHERE user_id = v_user_a;
-    IF v_count <> 1 THEN RAISE EXCEPTION 'Assertion 34 FAILED: User A cannot read own saved opportunity'; END IF;
+    IF v_count <> 1 THEN RAISE EXCEPTION 'Assertion 39 FAILED: User A cannot read own saved opportunity'; END IF;
     v_assertions := v_assertions + 1;
     RAISE NOTICE 'ASSERTION % PASSED: User A can read own saved opportunity', v_assertions;
 
-    -- Assertion 35: User B cannot read User A's saved bookmark
+    -- Assertion 40: User B cannot read User A's saved bookmark
     PERFORM set_config('request.jwt.claim.sub', v_user_b::text, true);
     PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
     SELECT COUNT(*) INTO v_count FROM public.saved_opportunities WHERE opportunity_id = v_active_opp_id;
-    IF v_count <> 0 THEN RAISE EXCEPTION 'Assertion 35 FAILED: User B read User A saved opportunity'; END IF;
+    IF v_count <> 0 THEN RAISE EXCEPTION 'Assertion 40 FAILED: User B read User A saved opportunity'; END IF;
     v_assertions := v_assertions + 1;
     RAISE NOTICE 'ASSERTION % PASSED: User B cannot read User A saved opportunity', v_assertions;
 
-    -- Assertion 36: User B cannot update User A's saved bookmark
+    -- Assertion 41: User B cannot update User A's saved bookmark
     UPDATE public.saved_opportunities SET notes = 'Hacked note' WHERE opportunity_id = v_active_opp_id;
     GET DIAGNOSTICS v_count = ROW_COUNT;
-    IF v_count <> 0 THEN RAISE EXCEPTION 'Assertion 36 FAILED: User B updated User A saved opportunity'; END IF;
+    IF v_count <> 0 THEN RAISE EXCEPTION 'Assertion 41 FAILED: User B updated User A saved opportunity'; END IF;
     v_assertions := v_assertions + 1;
     RAISE NOTICE 'ASSERTION % PASSED: User B cannot update User A saved opportunity', v_assertions;
 
-    -- Assertion 37: User B cannot delete User A's saved bookmark
+    -- Assertion 42: User B cannot delete User A's saved bookmark
     DELETE FROM public.saved_opportunities WHERE opportunity_id = v_active_opp_id;
     GET DIAGNOSTICS v_count = ROW_COUNT;
-    IF v_count <> 0 THEN RAISE EXCEPTION 'Assertion 37 FAILED: User B deleted User A saved opportunity'; END IF;
+    IF v_count <> 0 THEN RAISE EXCEPTION 'Assertion 42 FAILED: User B deleted User A saved opportunity'; END IF;
     v_assertions := v_assertions + 1;
     RAISE NOTICE 'ASSERTION % PASSED: User B cannot delete User A saved opportunity', v_assertions;
 
@@ -437,7 +482,7 @@ BEGIN
     PERFORM set_config('request.jwt.claim.sub', v_admin_id::text, true);
     PERFORM set_config('request.jwt.claim.role', 'admin', true);
 
-    -- Assertion 38: Reject javascript: scheme in website_url
+    -- Assertion 43: Reject javascript: scheme in website_url
     BEGIN
         INSERT INTO public.opportunities (
             id, slug, title, organization_name, short_description, full_description,
@@ -448,13 +493,13 @@ BEGIN
             'online', 'hackathon', 'javascript:alert(1)', 0, NOW(), NOW() + interval '1 day',
             NOW(), NOW() + interval '2 days', 'published'
         );
-        RAISE EXCEPTION 'Assertion 38 FAILED: javascript: URL accepted';
+        RAISE EXCEPTION 'Assertion 43 FAILED: javascript: URL accepted';
     EXCEPTION WHEN check_violation THEN
         v_assertions := v_assertions + 1;
         RAISE NOTICE 'ASSERTION % PASSED: javascript: URL rejected by check constraint', v_assertions;
     END;
 
-    -- Assertion 39: Reject data: scheme in website_url
+    -- Assertion 44: Reject data: scheme in website_url
     BEGIN
         INSERT INTO public.opportunities (
             id, slug, title, organization_name, short_description, full_description,
@@ -465,26 +510,26 @@ BEGIN
             'online', 'hackathon', 'data:text/html,<script>evil()</script>', 0, NOW(), NOW() + interval '1 day',
             NOW(), NOW() + interval '2 days', 'published'
         );
-        RAISE EXCEPTION 'Assertion 39 FAILED: data: URL accepted';
+        RAISE EXCEPTION 'Assertion 44 FAILED: data: URL accepted';
     EXCEPTION WHEN check_violation THEN
         v_assertions := v_assertions + 1;
         RAISE NOTICE 'ASSERTION % PASSED: data: URL rejected by check constraint', v_assertions;
     END;
 
-    -- Assertion 40: Reject file: scheme in canonical_url of sources
+    -- Assertion 45: Reject file: scheme in canonical_url of sources
     BEGIN
         INSERT INTO public.opportunity_sources (
             opportunity_id, source_type, canonical_url, source_title
         ) VALUES (
             v_active_opp_id, 'official_rules', 'file:///etc/passwd', 'Local File'
         );
-        RAISE EXCEPTION 'Assertion 40 FAILED: file: URL accepted in sources';
+        RAISE EXCEPTION 'Assertion 45 FAILED: file: URL accepted in sources';
     EXCEPTION WHEN check_violation THEN
         v_assertions := v_assertions + 1;
         RAISE NOTICE 'ASSERTION % PASSED: file: URL rejected by check constraint in sources', v_assertions;
     END;
 
-    -- Assertion 41: Reject invalid category
+    -- Assertion 46: Reject invalid category
     BEGIN
         INSERT INTO public.opportunities (
             id, slug, title, organization_name, short_description, full_description,
@@ -495,13 +540,13 @@ BEGIN
             'online', 'non_existent_category', 0, NOW(), NOW() + interval '1 day',
             NOW(), NOW() + interval '2 days', 'published'
         );
-        RAISE EXCEPTION 'Assertion 41 FAILED: Invalid category accepted';
+        RAISE EXCEPTION 'Assertion 46 FAILED: Invalid category accepted';
     EXCEPTION WHEN check_violation THEN
         v_assertions := v_assertions + 1;
         RAISE NOTICE 'ASSERTION % PASSED: Invalid category rejected by check constraint', v_assertions;
     END;
 
-    -- Assertion 42: Reject invalid status
+    -- Assertion 47: Reject invalid status
     BEGIN
         INSERT INTO public.opportunities (
             id, slug, title, organization_name, short_description, full_description,
@@ -512,7 +557,7 @@ BEGIN
             'online', 'hackathon', 0, NOW(), NOW() + interval '1 day',
             NOW(), NOW() + interval '2 days', 'invalid_status_xyz'
         );
-        RAISE EXCEPTION 'Assertion 42 FAILED: Invalid status accepted';
+        RAISE EXCEPTION 'Assertion 47 FAILED: Invalid status accepted';
     EXCEPTION WHEN check_violation THEN
         v_assertions := v_assertions + 1;
         RAISE NOTICE 'ASSERTION % PASSED: Invalid status rejected by check constraint', v_assertions;
@@ -525,32 +570,32 @@ BEGIN
     PERFORM set_config('request.jwt.claim.sub', v_admin_id::text, true);
     PERFORM set_config('request.jwt.claim.role', 'admin', true);
 
-    -- Assertion 43: Admin context evaluates is_admin_transaction() to true
+    -- Assertion 48: Admin context evaluates is_admin_transaction() to true
     IF NOT public.is_admin_transaction() THEN
-        RAISE EXCEPTION 'Assertion 43 FAILED: is_admin_transaction returned false for admin context';
+        RAISE EXCEPTION 'Assertion 48 FAILED: is_admin_transaction returned false for admin context';
     END IF;
     v_assertions := v_assertions + 1;
     RAISE NOTICE 'ASSERTION % PASSED: is_admin_transaction evaluates to true for admin context', v_assertions;
 
-    -- Assertion 44: Admin CAN read draft opportunities (Req 9)
+    -- Assertion 49: Admin CAN read draft opportunities (Req 9)
     SELECT COUNT(*) INTO v_count FROM public.opportunities WHERE id = v_draft_opp_id;
-    IF v_count <> 1 THEN RAISE EXCEPTION 'Assertion 44 FAILED: Admin cannot read draft opportunity'; END IF;
+    IF v_count <> 1 THEN RAISE EXCEPTION 'Assertion 49 FAILED: Admin cannot read draft opportunity'; END IF;
     v_assertions := v_assertions + 1;
     RAISE NOTICE 'ASSERTION % PASSED: Admin can inspect draft opportunity', v_assertions;
 
-    -- Assertion 45: Admin CAN read cancelled opportunities (Req 9)
+    -- Assertion 50: Admin CAN read cancelled opportunities (Req 9)
     SELECT COUNT(*) INTO v_count FROM public.opportunities WHERE id = v_cancelled_opp_id;
-    IF v_count <> 1 THEN RAISE EXCEPTION 'Assertion 45 FAILED: Admin cannot read cancelled opportunity'; END IF;
+    IF v_count <> 1 THEN RAISE EXCEPTION 'Assertion 50 FAILED: Admin cannot read cancelled opportunity'; END IF;
     v_assertions := v_assertions + 1;
     RAISE NOTICE 'ASSERTION % PASSED: Admin can inspect cancelled opportunity', v_assertions;
 
-    -- Assertion 46: Admin CAN read archived opportunities (Req 9)
+    -- Assertion 51: Admin CAN read archived opportunities (Req 9)
     SELECT COUNT(*) INTO v_count FROM public.opportunities WHERE id = v_archived_opp_id;
-    IF v_count <> 1 THEN RAISE EXCEPTION 'Assertion 46 FAILED: Admin cannot read archived opportunity'; END IF;
+    IF v_count <> 1 THEN RAISE EXCEPTION 'Assertion 51 FAILED: Admin cannot read archived opportunity'; END IF;
     v_assertions := v_assertions + 1;
     RAISE NOTICE 'ASSERTION % PASSED: Admin can inspect archived opportunity', v_assertions;
 
-    -- Assertion 47: Admin creates new opportunity in draft status (Req 9)
+    -- Assertion 52: Admin creates new opportunity in draft status (Req 9)
     INSERT INTO public.opportunities (
         id, slug, title, organization_name, short_description, full_description,
         format, category, registration_start_at, submission_deadline_at, event_start_at, event_end_at, status, verified_by
@@ -561,14 +606,14 @@ BEGIN
     v_assertions := v_assertions + 1;
     RAISE NOTICE 'ASSERTION % PASSED: Admin successfully created draft opportunity', v_assertions;
 
-    -- Assertion 48: Admin updates status from draft to published (Req 9)
+    -- Assertion 53: Admin updates status from draft to published (Req 9)
     UPDATE public.opportunities SET status = 'published', published_at = NOW() WHERE id = '88888888-8888-4888-8888-888888888888';
     GET DIAGNOSTICS v_count = ROW_COUNT;
-    IF v_count <> 1 THEN RAISE EXCEPTION 'Assertion 48 FAILED: Admin failed to publish opportunity'; END IF;
+    IF v_count <> 1 THEN RAISE EXCEPTION 'Assertion 53 FAILED: Admin failed to publish opportunity'; END IF;
     v_assertions := v_assertions + 1;
     RAISE NOTICE 'ASSERTION % PASSED: Admin successfully published opportunity', v_assertions;
 
-    -- Assertion 49: Admin attaches verified source
+    -- Assertion 54: Admin attaches verified source
     INSERT INTO public.opportunity_sources (
         id, opportunity_id, source_type, canonical_url, source_title
     ) VALUES (
@@ -577,7 +622,7 @@ BEGIN
     v_assertions := v_assertions + 1;
     RAISE NOTICE 'ASSERTION % PASSED: Admin successfully attached source', v_assertions;
 
-    -- Assertion 50: Admin attaches requirement evidence
+    -- Assertion 55: Admin attaches requirement evidence
     INSERT INTO public.eligibility_rules (
         id, opportunity_id, rule_category, rule_operator, expected_value, is_mandatory, description
     ) VALUES (
@@ -592,10 +637,10 @@ BEGIN
     v_assertions := v_assertions + 1;
     RAISE NOTICE 'ASSERTION % PASSED: Admin successfully attached requirement evidence', v_assertions;
 
-    -- Assertion 51: Admin transitions opportunity to archived (safely concealed) (Req 9)
+    -- Assertion 56: Admin transitions opportunity to archived (safely concealed) (Req 9)
     UPDATE public.opportunities SET status = 'archived' WHERE id = '88888888-8888-4888-8888-888888888888';
     GET DIAGNOSTICS v_count = ROW_COUNT;
-    IF v_count <> 1 THEN RAISE EXCEPTION 'Assertion 51 FAILED: Admin failed to archive opportunity'; END IF;
+    IF v_count <> 1 THEN RAISE EXCEPTION 'Assertion 56 FAILED: Admin failed to archive opportunity'; END IF;
     v_assertions := v_assertions + 1;
     RAISE NOTICE 'ASSERTION % PASSED: Admin successfully transitioned opportunity to archived', v_assertions;
 
@@ -614,7 +659,7 @@ END $$;
 -- PART 2: Transaction Lifecycle, Rollback, and Pool Isolation Tests (Req 10, 11)
 -- ==============================================================================
 
--- Assertion 52: Admin privileges disappear after COMMIT (Req 10)
+-- Assertion 57: Admin privileges disappear after COMMIT (Req 10)
 SET ROLE hackforge_backend;
 
 BEGIN;
@@ -631,12 +676,12 @@ COMMIT;
 DO $$
 BEGIN
     IF public.is_admin_transaction() THEN
-        RAISE EXCEPTION 'Assertion 52 FAILED: Admin context leaked past COMMIT (pool contamination risk!)';
+        RAISE EXCEPTION 'Assertion 57 FAILED: Admin context leaked past COMMIT (pool contamination risk!)';
     END IF;
-    RAISE NOTICE 'ASSERTION 52 PASSED: Admin context automatically cleared after COMMIT';
+    RAISE NOTICE 'ASSERTION 57 PASSED: Admin context automatically cleared after COMMIT';
 END $$;
 
--- Assertion 53: Admin privileges disappear after ROLLBACK (Req 11)
+-- Assertion 58: Admin privileges disappear after ROLLBACK (Req 11)
 BEGIN;
 SELECT set_config('request.jwt.claim.sub', '99999999-9999-4999-8999-999999999999', true);
 SELECT set_config('request.jwt.claim.role', 'admin', true);
@@ -651,12 +696,12 @@ ROLLBACK;
 DO $$
 BEGIN
     IF public.is_admin_transaction() THEN
-        RAISE EXCEPTION 'Assertion 53 FAILED: Admin context leaked past ROLLBACK (pool contamination risk!)';
+        RAISE EXCEPTION 'Assertion 58 FAILED: Admin context leaked past ROLLBACK (pool contamination risk!)';
     END IF;
-    RAISE NOTICE 'ASSERTION 53 PASSED: Admin context automatically cleared after ROLLBACK';
+    RAISE NOTICE 'ASSERTION 58 PASSED: Admin context automatically cleared after ROLLBACK';
 END $$;
 
--- Assertion 54: Subsequent transaction on same connection CANNOT write without re-establishing admin identity
+-- Assertion 59: Subsequent transaction on same connection CANNOT write without re-establishing admin identity
 BEGIN;
 DO $$
 BEGIN
@@ -668,9 +713,9 @@ BEGIN
             gen_random_uuid(), 'leaked-context-test', 'Leaked Context', 'Org', 'Short', 'Full',
             'online', 'hackathon', NOW(), NOW() + interval '1 day', NOW(), NOW() + interval '2 days', 'published'
         );
-        RAISE EXCEPTION 'Assertion 54 FAILED: Subsequent transaction was permitted to write without admin context';
+        RAISE EXCEPTION 'Assertion 59 FAILED: Subsequent transaction was permitted to write without admin context';
     EXCEPTION WHEN check_violation OR insufficient_privilege THEN
-        RAISE NOTICE 'ASSERTION 54 PASSED: Subsequent transaction cannot write without establishing admin context';
+        RAISE NOTICE 'ASSERTION 59 PASSED: Subsequent transaction cannot write without establishing admin context';
     END;
 END $$;
 ROLLBACK;
@@ -678,4 +723,4 @@ ROLLBACK;
 RESET ROLE;
 
 -- Final success confirmation
-SELECT 'ALL 54 ASSERTIONS COMPLETED SUCCESSFULLY: CANONICAL STATUS MODEL & AUTHORIZATION FULLY ENFORCED' AS result;
+SELECT 'ALL 59 ASSERTIONS COMPLETED SUCCESSFULLY: CANONICAL STATUS MODEL & AUTHORIZATION FULLY ENFORCED' AS result;

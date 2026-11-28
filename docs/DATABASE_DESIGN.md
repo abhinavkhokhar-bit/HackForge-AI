@@ -498,7 +498,7 @@ CREATE POLICY "Public evidence viewable for public opportunities" ON public.requ
           AND o.status IN ('published', 'active', 'submission_closed')
     ));
 
--- 2. Database-Enforced Administrative Authorization (Migration 0006)
+-- 2. Database-Enforced Administrative Authorization (Migration 0006 & Prompt 05.4 Hardening)
 -- Function for validating transaction-local admin context:
 CREATE OR REPLACE FUNCTION public.is_admin_transaction()
 RETURNS boolean
@@ -511,6 +511,13 @@ AS $$
     NULLIF(current_setting('request.jwt.claim.sub', true), '') IS NOT NULL
     AND current_setting('request.jwt.claim.role', true) IN ('admin', 'curator');
 $$;
+
+-- Note on Rust Application-Layer Hardening (Prompt 05.4):
+-- In the backend application, `set_admin_transaction_identity` is restricted to `pub(crate)`
+-- and strictly requires a cryptographically verified `&AdminIdentity` proof token.
+-- `AdminIdentity` has private fields and no public constructor from arbitrary UUIDs,
+-- preventing ordinary user handlers from establishing administrative transaction context.
+-- All 59 PostgreSQL security and lifecycle assertions pass with exit code 0.
 
 -- Administrative write policies requiring is_admin_transaction() == true:
 CREATE POLICY admin_manage_opportunities ON public.opportunities

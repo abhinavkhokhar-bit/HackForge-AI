@@ -32,7 +32,7 @@ pub async fn admin_create(
         .as_deref()
         .unwrap_or("Admin Curator");
 
-    let created = opportunity_repo::admin_create_opportunity(&pool, admin.0.id, &payload, curator_name).await?;
+    let created = opportunity_repo::admin_create_opportunity(&pool, &admin.identity(), &payload, curator_name).await?;
 
     Ok((StatusCode::CREATED, Json(created)))
 }
@@ -46,7 +46,7 @@ pub async fn admin_publish(
     Path(opportunity_id): Path<Uuid>,
 ) -> Result<impl IntoResponse, ApiError> {
     let updated =
-        opportunity_repo::admin_set_status(&pool, admin.0.id, opportunity_id, OpportunityStatus::Published)
+        opportunity_repo::admin_set_status(&pool, &admin.identity(), opportunity_id, OpportunityStatus::Published)
             .await?;
 
     match updated {
@@ -64,7 +64,7 @@ pub async fn admin_archive(
     Path(opportunity_id): Path<Uuid>,
 ) -> Result<impl IntoResponse, ApiError> {
     let updated =
-        opportunity_repo::admin_set_status(&pool, admin.0.id, opportunity_id, OpportunityStatus::Archived)
+        opportunity_repo::admin_set_status(&pool, &admin.identity(), opportunity_id, OpportunityStatus::Archived)
             .await?;
 
     match updated {
@@ -86,7 +86,7 @@ pub async fn admin_add_source(
         .validate()
         .map_err(|e| ApiError::Validation(e.to_string()))?;
 
-    let source = opportunity_repo::admin_add_source(&pool, admin.0.id, opportunity_id, &payload).await?;
+    let source = opportunity_repo::admin_add_source(&pool, &admin.identity(), opportunity_id, &payload).await?;
     Ok((StatusCode::CREATED, Json(source)))
 }
 
@@ -103,6 +103,6 @@ pub async fn admin_add_evidence(
         .validate()
         .map_err(|e| ApiError::Validation(e.to_string()))?;
 
-    let evidence = opportunity_repo::admin_add_evidence(&pool, admin.0.id, opportunity_id, &payload).await?;
+    let evidence = opportunity_repo::admin_add_evidence(&pool, &admin.identity(), opportunity_id, &payload).await?;
     Ok((StatusCode::CREATED, Json(evidence)))
 }

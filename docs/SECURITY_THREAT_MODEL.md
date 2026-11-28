@@ -113,11 +113,15 @@ To establish a genuine security boundary at the database layer:
    - Specifically: `app_metadata.role == "admin" | "curator"` or `app_metadata.roles` array containing `"admin" | "curator"`.
    - **User-Editable Metadata Rejection:** End-user editable `user_metadata` (`raw_user_meta_data`) can be mutated via client GoTrue `updateUser()` calls and is **never** checked or trusted for privilege escalation.
    - **Database Role & Service Role Rejection:** Tokens with `role == "service_role"` or `role == "admin"` do not grant human administrative rights; human administrative authority requires explicit user attribution through signed `app_metadata`.
-2. **Administrative Database Call Path & Exact Trust Boundary:**
-   `HTTP Request -> require_auth -> AdminUser extractor -> handler -> repository -> pool.begin() -> set_admin_transaction_identity(tx, admin_id) -> DML -> commit`.
+2. **Administrative Database Call Path & Exact Trust Boundary (Hardened in Prompt 05.4):**
+   `HTTP Request -> require_auth -> AdminUser extractor -> AdminIdentity capability token -> repository -> pool.begin() -> set_admin_transaction_identity(tx, &AdminIdentity) -> DML -> commit`.
    
    > [!IMPORTANT]
-   > **Trust Boundary Definition:** PostgreSQL does **not** independently verify cryptographic JWT signatures. The Rust Axum backend performs cryptographic verification of the incoming token and validates administrative authority. PostgreSQL enforces the database authorization boundary: catalog write policies (`admin_manage_*`) strictly require `public.is_admin_transaction() == true`.
+   > **Trust Boundary & Capability Token Pattern:**
+   > - PostgreSQL does **not** independently verify cryptographic JWT signatures. The Rust Axum backend performs cryptographic verification of the incoming token, checks claims (`role == "authenticated"`, `iss`, `aud`, `exp`), and extracts the signed `app_metadata.roles` array.
+   > - To close any ambiguity between the Rust application layer and the database, Prompt 05.4 introduced the `AdminIdentity` capability token. `AdminIdentity` has private fields and can only be instantiated from a verified `AdminUser` extractor or `AdminIdentity::from_authenticated_user` (which verifies `user.is_admin == true`). Ordinary application code cannot instantiate an `AdminIdentity` with an arbitrary UUID.
+   > - The helper `set_admin_transaction_identity` is restricted to `pub(crate)` and strictly requires `&AdminIdentity`.
+   > - PostgreSQL enforces the database authorization boundary: catalog write policies (`admin_manage_*`) strictly require `public.is_admin_transaction() == true`.
    
    The administrator transaction helper sets:
    - `SET LOCAL ROLE hackforge_backend;`
@@ -126,7 +130,7 @@ To establish a genuine security boundary at the database layer:
    
    Because `is_local = true` is enforced for all parameter bindings, PostgreSQL automatically clears both settings upon `COMMIT` or `ROLLBACK`. Subsequent queries on the same pooled connection run with no identity or role marker, guaranteeing that ordinary transactions cannot perform administrative writes or inherit residual privileges.
 3. **Database-Enforced Policy Boundaries:**
-   - `is_admin_transaction()`: Returns true **only** when `request.jwt.claim.sub` is non-empty and `request.jwt.claim.role IN ('admin', 'curator')`.
+   - `is_admin_transaction()`: Evaluated and verified across positive and negative cases. Returns true **only** when `request.jwt.claim.sub` is non-empty and `request.jwt.claim.role IN ('admin', 'curator')`. Direct negative tests verify that empty `sub`, empty `role`, `role = 'authenticated'`, and untrusted `role = 'guest'` all evaluate to `FALSE`.
    - Ordinary `hackforge_backend` transactions (or transactions with ordinary authenticated user identity `role = 'authenticated'`) evaluating `opportunities`, `opportunity_sources`, `eligibility_rules`, or `requirement_evidence` DML receive an RLS check violation.
    - `backend_read_published_*` policies permit ordinary backend transactions to read published catalog records without granting any write capabilities.
 4. **Canonical Opportunity Status Model & Concealment:**

@@ -4,6 +4,7 @@ use super::{
     set_admin_transaction_identity, set_anonymous_transaction_identity, set_transaction_identity,
     DbError,
 };
+use crate::auth::AdminIdentity;
 use chrono::{DateTime, Utc};
 use domain::{
     CreateEvidenceRequest, CreateOpportunityRequest, CreateSourceRequest, Opportunity,
@@ -201,16 +202,16 @@ pub async fn get_opportunity_by_id_or_slug(
     pool: &PgPool,
     id_or_slug: &str,
     current_user_id: Option<Uuid>,
-    is_admin: bool,
+    admin: Option<&AdminIdentity>,
 ) -> Result<Option<OpportunityDetail>, DbError> {
     let mut tx = pool.begin().await.map_err(|e| {
         tracing::error!(error = %e, "Failed to start transaction for opportunity detail");
         DbError::TransactionError
     })?;
 
-    if is_admin {
-        let admin_id = current_user_id.unwrap_or_else(Uuid::new_v4);
-        set_admin_transaction_identity(&mut tx, admin_id).await?;
+    let is_admin = admin.is_some();
+    if let Some(admin_ident) = admin {
+        set_admin_transaction_identity(&mut tx, admin_ident).await?;
     } else {
         set_anonymous_transaction_identity(&mut tx).await?;
     }
@@ -576,7 +577,7 @@ pub async fn list_saved_opportunities(
 /// Administrative operation to create a new opportunity record.
 pub async fn admin_create_opportunity(
     pool: &PgPool,
-    admin_user_id: Uuid,
+    admin: &AdminIdentity,
     req: &CreateOpportunityRequest,
     curator_name: &str,
 ) -> Result<Opportunity, DbError> {
@@ -585,7 +586,7 @@ pub async fn admin_create_opportunity(
         DbError::TransactionError
     })?;
 
-    set_admin_transaction_identity(&mut tx, admin_user_id).await?;
+    set_admin_transaction_identity(&mut tx, admin).await?;
 
     let id = Uuid::new_v4();
     let slug = req.generate_slug();
@@ -695,7 +696,7 @@ pub async fn admin_create_opportunity(
 /// Administrative operation to update status (publish or archive).
 pub async fn admin_set_status(
     pool: &PgPool,
-    admin_user_id: Uuid,
+    admin: &AdminIdentity,
     id: Uuid,
     status: OpportunityStatus,
 ) -> Result<Option<Opportunity>, DbError> {
@@ -704,7 +705,7 @@ pub async fn admin_set_status(
         DbError::TransactionError
     })?;
 
-    set_admin_transaction_identity(&mut tx, admin_user_id).await?;
+    set_admin_transaction_identity(&mut tx, admin).await?;
 
     let now = Utc::now();
     let is_pub = status.is_publicly_visible();
@@ -788,7 +789,7 @@ pub async fn admin_set_status(
 /// Administrative operation to attach an official source to an opportunity.
 pub async fn admin_add_source(
     pool: &PgPool,
-    admin_user_id: Uuid,
+    admin: &AdminIdentity,
     opportunity_id: Uuid,
     req: &CreateSourceRequest,
 ) -> Result<OpportunitySource, DbError> {
@@ -797,7 +798,7 @@ pub async fn admin_add_source(
         DbError::TransactionError
     })?;
 
-    set_admin_transaction_identity(&mut tx, admin_user_id).await?;
+    set_admin_transaction_identity(&mut tx, admin).await?;
 
     let id = Uuid::new_v4();
     let v_status = req.verification_status.unwrap_or(SourceVerificationStatus::Verified);
@@ -855,7 +856,7 @@ pub async fn admin_add_source(
 /// Administrative operation to attach requirement evidence.
 pub async fn admin_add_evidence(
     pool: &PgPool,
-    admin_user_id: Uuid,
+    admin: &AdminIdentity,
     opportunity_id: Uuid,
     req: &CreateEvidenceRequest,
 ) -> Result<RequirementEvidence, DbError> {
@@ -864,7 +865,7 @@ pub async fn admin_add_evidence(
         DbError::TransactionError
     })?;
 
-    set_admin_transaction_identity(&mut tx, admin_user_id).await?;
+    set_admin_transaction_identity(&mut tx, admin).await?;
 
     let id = Uuid::new_v4();
     let conf = req.confidence_level.clone().unwrap_or_else(|| "high".to_string());
