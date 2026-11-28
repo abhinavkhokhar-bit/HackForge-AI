@@ -458,3 +458,118 @@ Protected endpoints require a valid Supabase JWT in the `Authorization: Bearer <
 - **Description:** Retrieves the latest persisted eligibility assessment for the authenticated user on this opportunity.
 - **Response `200 OK`:** Assessment object as above.
 - **Response `404 Not Found`:** No assessment has been run yet for this opportunity.
+
+---
+
+### 2.8 Explainable Opportunity Matching Endpoints (Prompt 07)
+
+#### `POST /api/v1/opportunities/{id}/match`
+- **Auth:** Authenticated User (Bearer JWT with `role = "authenticated"`)
+- **Description:** Evaluates the authenticated user's profile against the opportunity across 5 transparent dimensions: Skills Overlap (30%), Technology Overlap (25%), Experience-Level Fit (15%), Available-Time Fit (15%), and Context/Preference Fit (15%). Stores or updates the resulting score in `public.match_scores`.
+- **Critical Invariant:** Eligibility determines whether a user *can* participate; matching determines how well the opportunity *fits*. Matching never overrides eligibility. Ineligible competitors are clearly marked with `is_actionable = false` and warning messages.
+- **Response `200 OK`:**
+```json
+{
+  "id": "f2222222-2222-4222-8222-222222222222",
+  "user_id": "11111111-1111-4111-8111-111111111111",
+  "opportunity_id": "c1f7b779-1bf4-4f68-98e3-0d5b4528148e",
+  "overall_score": 88,
+  "coverage_percentage": 100,
+  "confidence": "HIGH",
+  "eligibility_status": "ELIGIBLE",
+  "is_actionable": true,
+  "action_recommendation": "EXCELLENT MATCH: Your technical background, availability, and experience strongly align with this opportunity. Highly recommended for participation.",
+  "factor_breakdowns": [
+    {
+      "factor_id": "skills_overlap",
+      "factor_name": "Skills Overlap",
+      "weight": 30,
+      "earned_points": 30,
+      "max_points": 30,
+      "is_available": true,
+      "explanation": "Complete skill match (2 of 2 matched): rust, systems architecture.",
+      "matched_items": ["rust", "systems architecture"],
+      "missing_items": [],
+      "unavailable_reason": null
+    },
+    {
+      "factor_id": "technology_overlap",
+      "factor_name": "Technology Overlap",
+      "weight": 25,
+      "earned_points": 20,
+      "max_points": 25,
+      "is_available": true,
+      "explanation": "Stack overlap of 4/5: matched docker, next.js, postgresql, rust; opportunity also utilizes axum.",
+      "matched_items": ["docker", "next.js", "postgresql", "rust"],
+      "missing_items": ["axum"],
+      "unavailable_reason": null
+    },
+    {
+      "factor_id": "experience_level_fit",
+      "factor_name": "Experience-Level Fit",
+      "weight": 15,
+      "earned_points": 13,
+      "max_points": 15,
+      "is_available": true,
+      "explanation": "Strong qualification: Competitor level Expert comfortably meets and exceeds expected target level (intermediate).",
+      "matched_items": ["user_level: Expert"],
+      "missing_items": [],
+      "unavailable_reason": null
+    },
+    {
+      "factor_id": "available_time_fit",
+      "factor_name": "Available-Time Fit",
+      "weight": 15,
+      "earned_points": 15,
+      "max_points": 15,
+      "is_available": true,
+      "explanation": "Full time availability: Competitor has 25h/week available, fully covering estimated requirement of 20h/week over 3 days.",
+      "matched_items": ["available: 25h/week"],
+      "missing_items": [],
+      "unavailable_reason": null
+    },
+    {
+      "factor_id": "context_fit",
+      "factor_name": "Opportunity Preference & Context Fit",
+      "weight": 15,
+      "earned_points": 15,
+      "max_points": 15,
+      "is_available": true,
+      "explanation": "Online format guarantees zero geographical friction (7/7). Open professional/student category welcome (4/4). Both portfolio and GitHub profile provided, demonstrating verifiable building history (4/4).",
+      "matched_items": ["format: Online"],
+      "missing_items": [],
+      "unavailable_reason": null
+    }
+  ],
+  "strongest_factors": [
+    "Skills Overlap",
+    "Technology Overlap",
+    "Experience-Level Fit",
+    "Available-Time Fit",
+    "Opportunity Preference & Context Fit"
+  ],
+  "weakest_factors": [],
+  "missing_skills": [],
+  "missing_technologies": ["axum"],
+  "improvement_recommendations": [
+    "Build or document projects utilizing the core stack: axum."
+  ],
+  "calculated_at": "2026-11-28T22:30:00Z",
+  "algorithm_version": "1.0.0"
+}
+```
+- **Response `404 Not Found` (RFC 7807):** Opportunity does not exist or is not visible.
+- **Response `422 Unprocessable Entity` (RFC 7807):** Profile has not yet been configured.
+
+#### `GET /api/v1/opportunities/{id}/match`
+- **Auth:** Authenticated User
+- **Description:** Retrieves the latest stored match score for the authenticated user on this opportunity.
+- **Response `200 OK`:** Match score object as above.
+- **Response `404 Not Found`:** No match evaluation has been run yet for this opportunity.
+
+#### `GET /api/v1/matches`
+- **Auth:** Authenticated User
+- **Query Parameters:** `limit` (int, default 20, max 100), `offset` (int, default 0).
+- **Description:** Returns the authenticated user's ranked opportunity match scores, ordered by `overall_score DESC, calculated_at DESC`.
+- **Response `200 OK`:** Array of `OpportunityMatchScore` objects.
+

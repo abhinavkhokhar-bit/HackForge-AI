@@ -10,6 +10,9 @@ import {
   fetchEligibilityAssessment,
   evaluateEligibilityAssessment,
   EligibilityAssessment,
+  fetchOpportunityMatch,
+  evaluateOpportunityMatch,
+  OpportunityMatchScore,
 } from "../../../lib/api";
 
 export default function OpportunityDetailPage({
@@ -26,6 +29,9 @@ export default function OpportunityDetailPage({
   const [assessment, setAssessment] = useState<EligibilityAssessment | null>(null);
   const [isEvaluating, setIsEvaluating] = useState<boolean>(false);
   const [assessmentError, setAssessmentError] = useState<string | null>(null);
+  const [matchScore, setMatchScore] = useState<OpportunityMatchScore | null>(null);
+  const [isEvaluatingMatch, setIsEvaluatingMatch] = useState<boolean>(false);
+  const [matchError, setMatchError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
   useEffect(() => {
@@ -44,6 +50,15 @@ export default function OpportunityDetailPage({
             })
             .catch(() => {
               // Unauthenticated or not yet assessed; silent fallback
+            });
+
+          // Attempt to load existing match score
+          fetchOpportunityMatch(data.id)
+            .then((existingMatch) => {
+              if (isMounted && existingMatch) setMatchScore(existingMatch);
+            })
+            .catch(() => {
+              // Unauthenticated or not yet calculated; silent fallback
             });
         }
       })
@@ -77,6 +92,23 @@ export default function OpportunityDetailPage({
       setAssessmentError(msg);
     } finally {
       setIsEvaluating(false);
+    }
+  };
+
+  const handleEvaluateMatch = async () => {
+    if (!detail) return;
+    setIsEvaluatingMatch(true);
+    setMatchError(null);
+
+    try {
+      const result = await evaluateOpportunityMatch(detail.id);
+      setMatchScore(result);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Failed to calculate opportunity match";
+      setMatchError(msg);
+    } finally {
+      setIsEvaluatingMatch(false);
     }
   };
 
@@ -508,6 +540,199 @@ export default function OpportunityDetailPage({
             </p>
             <p className="text-[11px] text-muted-foreground max-w-md mx-auto">
               Click &ldquo;Evaluate My Eligibility&rdquo; above to cross-reference your profile attributes against verified organizer requirements.
+            </p>
+          </div>
+        )}
+      </section>
+
+      {/* Explainable Opportunity Matching Engine Section */}
+      <section className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="text-lg font-bold tracking-tight text-foreground font-mono uppercase text-xs">
+              Explainable Opportunity Match Score
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Deterministic 100-point fit evaluation across skills, technology stack, experience level, available time, and context.
+            </p>
+          </div>
+
+          <button
+            onClick={handleEvaluateMatch}
+            disabled={isEvaluatingMatch}
+            className="px-4 py-2 text-xs font-semibold rounded-lg bg-foreground text-background hover:opacity-90 disabled:opacity-50 transition-all flex items-center justify-center gap-2 shadow-sm self-start sm:self-auto"
+          >
+            {isEvaluatingMatch ? (
+              <>
+                <span className="w-3 h-3 border-2 border-background border-t-transparent rounded-full animate-spin"></span>
+                <span>Calculating Fit...</span>
+              </>
+            ) : (
+              <>
+                <span>🎯</span>
+                <span>{matchScore ? "Re-calculate Fit Score" : "Calculate Opportunity Fit"}</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {matchError && (
+          <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-500/5 text-xs text-rose-600 dark:text-rose-400 space-y-1">
+            <p className="font-semibold">Unable to Calculate Fit</p>
+            <p>{matchError}</p>
+            {matchError.toLowerCase().includes("profile") && (
+              <p className="pt-1">
+                <Link href="/profile" className="underline font-semibold hover:text-foreground">
+                  &rarr; Configure User Profile to enable match scoring
+                </Link>
+              </p>
+            )}
+          </div>
+        )}
+
+        {matchScore ? (
+          <div className="space-y-4">
+            {/* Match Header Banner */}
+            <div className="p-5 rounded-2xl border border-border bg-card/60 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-3xl font-extrabold tracking-tight font-mono text-foreground">
+                      {matchScore.overall_score}
+                      <span className="text-sm font-normal text-muted-foreground">/100</span>
+                    </span>
+                    <span
+                      className={`text-xs font-mono font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider ${
+                        matchScore.confidence === "HIGH"
+                          ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
+                          : matchScore.confidence === "MEDIUM"
+                          ? "bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30"
+                          : "bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30"
+                      }`}
+                    >
+                      {matchScore.confidence} Confidence ({matchScore.coverage_percentage}% Data Coverage)
+                    </span>
+                  </div>
+
+                  <p className="text-xs font-medium text-foreground/90 pt-1 leading-relaxed">
+                    {matchScore.action_recommendation}
+                  </p>
+                </div>
+
+                <div className="text-right sm:text-right text-[11px] font-mono text-muted-foreground">
+                  <div>Engine v{matchScore.algorithm_version}</div>
+                  <div>Calculated {formatDate(matchScore.calculated_at)}</div>
+                </div>
+              </div>
+
+              {/* Eligibility Warning Banner if not ELIGIBLE */}
+              {matchScore.eligibility_status !== "ELIGIBLE" && (
+                <div className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+                  <span className="text-sm">⚠️</span>
+                  <div className="space-y-0.5">
+                    <p className="font-semibold uppercase tracking-wider text-[11px]">
+                      Eligibility Status: {matchScore.eligibility_status.replace("_", " ")}
+                    </p>
+                    <p className="text-[11px] leading-relaxed">
+                      High match score does not guarantee eligibility. Ensure all mandatory eligibility rules are satisfied before dedicating time or resources.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* 5 Factors Breakdown Grid */}
+            <div className="space-y-3">
+              <h3 className="text-xs font-mono uppercase text-muted-foreground tracking-wider">
+                Scoring Breakdown by Dimension
+              </h3>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {matchScore.factor_breakdowns.map((f) => (
+                  <div
+                    key={f.factor_id}
+                    className="p-4 rounded-xl border border-border bg-card/40 space-y-2 text-xs"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-foreground text-xs">{f.factor_name}</span>
+                      <span className="font-mono text-xs font-bold text-foreground">
+                        {f.earned_points} / {f.max_points} pts
+                      </span>
+                    </div>
+
+                    {/* Progress Bar */}
+                    <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-500 ${
+                          f.is_available
+                            ? f.earned_points / f.max_points >= 0.75
+                              ? "bg-emerald-500"
+                              : f.earned_points / f.max_points >= 0.4
+                              ? "bg-amber-500"
+                              : "bg-rose-500"
+                            : "bg-muted-foreground/30"
+                        }`}
+                        style={{
+                          width: `${f.is_available ? (f.earned_points / f.max_points) * 100 : 0}%`,
+                        }}
+                      />
+                    </div>
+
+                    <p className="text-[11px] text-muted-foreground leading-relaxed">
+                      {f.explanation}
+                    </p>
+
+                    {f.matched_items.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-1">
+                        {f.matched_items.map((item, idx) => (
+                          <span
+                            key={idx}
+                            className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
+                          >
+                            ✓ {item}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {f.missing_items.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {f.missing_items.map((item, idx) => (
+                          <span
+                            key={idx}
+                            className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20"
+                          >
+                            ✗ {item}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Improvement Recommendations Callout */}
+            {matchScore.improvement_recommendations.length > 0 && (
+              <div className="p-4 rounded-xl border border-border bg-card/40 space-y-2 text-xs">
+                <span className="font-mono text-[10px] uppercase text-muted-foreground tracking-wider font-semibold">
+                  Actionable Steps to Increase Fit
+                </span>
+                <ul className="space-y-1.5 text-xs text-foreground/90 pl-4 list-disc">
+                  {matchScore.improvement_recommendations.map((rec, i) => (
+                    <li key={i}>{rec}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="p-6 rounded-xl border border-dashed border-border text-center space-y-2">
+            <p className="text-xs font-medium text-foreground">
+              No match evaluation run yet for this opportunity.
+            </p>
+            <p className="text-[11px] text-muted-foreground max-w-md mx-auto">
+              Click &ldquo;Calculate Opportunity Fit&rdquo; above to generate a transparent score breakdown comparing your profile against this event.
             </p>
           </div>
         )}

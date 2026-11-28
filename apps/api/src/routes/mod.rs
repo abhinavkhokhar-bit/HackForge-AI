@@ -90,6 +90,12 @@ pub fn create_router(
                 "/api/v1/opportunities/:id/eligibility-assessment",
                 post(opportunities::assess_eligibility).get(opportunities::get_eligibility_assessment),
             )
+            .route(
+                "/api/v1/opportunities/:id/match",
+                post(opportunities::evaluate_opportunity_match)
+                    .get(opportunities::get_opportunity_match),
+            )
+            .route("/api/v1/matches", get(opportunities::list_user_matches))
             .with_state(pg_pool.clone())
             .layer(axum::middleware::from_fn_with_state(
                 auth_service.clone(),

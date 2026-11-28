@@ -1,7 +1,9 @@
 //! Public opportunity discovery and detail endpoints.
 
 use crate::auth::{AdminIdentity, AuthUser};
-use crate::db::{eligibility_repo, opportunity_repo, profile_repo, set_transaction_identity};
+use crate::db::{
+    eligibility_repo, matching_repo, opportunity_repo, profile_repo, set_transaction_identity,
+};
 use crate::error::ApiError;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -242,4 +244,133 @@ pub async fn get_eligibility_assessment(
             "No eligibility assessment found for this opportunity. Run evaluation first.".to_string(),
         )),
     }
+}
+
+/// Query parameters for listing user match scores.
+#[derive(Debug, serde::Deserialize)]
+pub struct MatchesPaginationQuery {
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+}
+
+/// POST /api/v1/opportunities/:id_or_slug/match
+///
+/// Evaluates the current authenticated user's profile against an opportunity and persists the result.
+pub async fn evaluate_opportunity_match(
+    State(pool): State<PgPool>,
+    auth_user: AuthUser,
+    Path(id_or_slug): Path<String>,
+) -> Result<impl IntoResponse, ApiError> {
+    let user_id = auth_user.0.id;
+    let admin_identity = AdminIdentity::from_authenticated_user(&auth_user.0);
+
+    // 1. Resolve opportunity
+    let opp = opportunity_repo::get_opportunity_by_id_or_slug(
+        &pool,
+        &id_or_slug,
+        Some(user_id),
+        admin_identity.as_ref(),
+    )
+    .await?
+    .ok_or_else(|| ApiError::NotFound("Opportunity not found or unavailable.".to_string()))?;
+
+    // 2. Start transaction with user identity
+    let mut tx = pool.begin().await.map_err(|e| {
+        tracing::error!(error = %e, "Failed to start match evaluation transaction");
+        ApiError::Internal
+    })?;
+
+    set_transaction_identity(&mut tx, user_id).await.map_err(|e| {
+        tracing::error!(error = %e, "Failed to set transaction identity for match");
+        ApiError::Internal
+    })?;
+
+    // 3. Fetch user profile
+    let profile = profile_repo::get_profile_by_user_id(&mut tx, user_id)
+        .await?
+        .ok_or_else(|| {
+            ApiError::Validation(
+                "Competitor profile must be configured before evaluating opportunity match. Please update your profile.".to_string(),
+            )
+        })?;
+
+    // 4. Fetch opportunity rules and existing eligibility assessment
+    let rules = eligibility_repo::get_rules_for_opportunity(&pool, opp.opportunity.id).await?;
+    let assessment = eligibility_repo::get_assessment(&mut tx, user_id, opp.opportunity.id).await?;
+
+    // 5. Evaluate deterministic match in domain
+    let now = Utc::now();
+    let match_score = domain::matching::evaluate_opportunity_match(
+        user_id,
+        &opp.opportunity,
+        &rules,
+        &profile,
+        assessment.map(|a| a.status),
+        now,
+    );
+
+    // 6. Persist match score
+    matching_repo::save_match_score(&mut tx, &match_score).await?;
+
+    tx.commit().await.map_err(|e| {
+        tracing::error!(error = %e, "Failed to commit match score transaction");
+        ApiError::Internal
+    })?;
+
+    Ok((StatusCode::OK, Json(match_score)))
+}
+
+/// GET /api/v1/opportunities/:id_or_slug/match
+///
+/// Fetches existing persisted match score for the authenticated user on this opportunity.
+pub async fn get_opportunity_match(
+    State(pool): State<PgPool>,
+    auth_user: AuthUser,
+    Path(id_or_slug): Path<String>,
+) -> Result<impl IntoResponse, ApiError> {
+    let user_id = auth_user.0.id;
+    let admin_identity = AdminIdentity::from_authenticated_user(&auth_user.0);
+
+    let opp = opportunity_repo::get_opportunity_by_id_or_slug(
+        &pool,
+        &id_or_slug,
+        Some(user_id),
+        admin_identity.as_ref(),
+    )
+    .await?
+    .ok_or_else(|| ApiError::NotFound("Opportunity not found or unavailable.".to_string()))?;
+
+    let mut tx = pool.begin().await.map_err(|_| ApiError::Internal)?;
+    set_transaction_identity(&mut tx, user_id).await.map_err(|_| ApiError::Internal)?;
+
+    let score = matching_repo::get_match_score(&mut tx, user_id, opp.opportunity.id).await?;
+    tx.commit().await.map_err(|_| ApiError::Internal)?;
+
+    match score {
+        Some(s) => Ok((StatusCode::OK, Json(s))),
+        None => Err(ApiError::NotFound(
+            "No match score found for this opportunity. Run match evaluation first.".to_string(),
+        )),
+    }
+}
+
+/// GET /api/v1/matches
+///
+/// Returns the authenticated user's ranked opportunity match scores with pagination.
+pub async fn list_user_matches(
+    State(pool): State<PgPool>,
+    auth_user: AuthUser,
+    Query(query): Query<MatchesPaginationQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    let user_id = auth_user.0.id;
+    let limit = query.limit.unwrap_or(20).clamp(1, 100);
+    let offset = query.offset.unwrap_or(0).max(0);
+
+    let mut tx = pool.begin().await.map_err(|_| ApiError::Internal)?;
+    set_transaction_identity(&mut tx, user_id).await.map_err(|_| ApiError::Internal)?;
+
+    let scores = matching_repo::list_user_matches(&mut tx, user_id, limit, offset).await?;
+    tx.commit().await.map_err(|_| ApiError::Internal)?;
+
+    Ok((StatusCode::OK, Json(scores)))
 }

@@ -50,12 +50,15 @@ The core deterministic verification engine that assesses user eligibility agains
 ### 2.3 Module C: Matching Engine
 An explainable, multi-factor compatibility engine that ranks opportunities for a given user or team.
 
-- **FR-C01 (Explainable Match Scoring):** Match scores must range from `0.0` to `100.0%` and be broken down into discrete, audited sub-scores:
-  - **Skills & Tech Alignment (35% weight):** Overlap between user skills and opportunity sponsor technologies/tracks.
-  - **Eligibility Multiplier (25% weight):** Full weight if `ELIGIBLE`, partial score with explicit warnings if `NEEDS_VERIFICATION`, hard `0` penalty multiplier if `INELIGIBLE`.
-  - **Available Bandwidth / Time Commitment (20% weight):** Comparison between user available hours per week and event timeline intensity.
-  - **Experience & Portfolio Alignment (20% weight):** Match between past project tags/domains and hackathon challenge verticals.
-- **FR-C02 (Transparent Score Breakdown):** The API must return the full mathematical contribution of each factor, showing why an opportunity ranked high or low.
+- **FR-C01 (Explainable Match Scoring):** Match scores range from `0` to `100` and are broken down into discrete, audited sub-scores:
+  - **Skills Overlap (30% weight):** Overlap between user skills and opportunity sponsor/rule requirements.
+  - **Technology Overlap (25% weight):** Overlap between user primary technologies and opportunity core stack.
+  - **Experience-Level Fit (15% weight):** Alignment between competitor experience level and opportunity expected baseline.
+  - **Available-Time Fit (15% weight):** Comparison between user available hours per week and event timeline intensity.
+  - **Opportunity Preference & Context Fit (15% weight):** Logistical compatibility (online vs in-person/hybrid location, student vs professional, builder portfolio proofs).
+  - **Data Coverage & Confidence:** Scores report `coverage_percentage` and `confidence` (`HIGH`, `MEDIUM`, `LOW`) based on data availability, preventing missing fields from masquerading as high confidence.
+  - **Eligibility Integration:** Eligibility status (`ELIGIBLE`, `NEEDS_VERIFICATION`, `INELIGIBLE`, `NOT_ASSESSED`) is maintained separately; matching never overrides or modifies eligibility.
+- **FR-C02 (Transparent Score Breakdown):** The API must return the full mathematical contribution of each factor, showing why an opportunity ranked high or low, along with strongest/weakest factors, missing skills/stack, and actionable improvement recommendations. Zero LLM dependency in the scoring loop.
 
 ### 2.4 Module D: Strategy Intelligence
 Strategic planning and architecture recommendations tailored to opportunity prize tracks.

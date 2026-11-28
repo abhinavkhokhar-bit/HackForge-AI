@@ -353,11 +353,18 @@ CREATE TABLE public.match_scores (
     portfolio_score NUMERIC(5, 2) NOT NULL,
     contributing_factors JSONB NOT NULL,
     calculated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    coverage_percentage NUMERIC(5, 2) NOT NULL DEFAULT 100.00 CHECK (coverage_percentage >= 0.0 AND coverage_percentage <= 100.0),
+    confidence_level TEXT NOT NULL DEFAULT 'HIGH' CHECK (confidence_level IN ('HIGH', 'MEDIUM', 'LOW')),
+    algorithm_version TEXT NOT NULL DEFAULT '1.0.0',
+    eligibility_status TEXT NOT NULL DEFAULT 'NOT_ASSESSED' CHECK (eligibility_status IN ('ELIGIBLE', 'INELIGIBLE', 'NEEDS_VERIFICATION', 'NOT_ASSESSED')),
+    is_actionable BOOLEAN NOT NULL DEFAULT TRUE,
+    action_recommendation TEXT NOT NULL DEFAULT '',
     CONSTRAINT uq_user_opportunity_match UNIQUE(user_id, opportunity_id)
 );
 
 CREATE INDEX idx_eligibility_assessments_lookup ON public.eligibility_assessments(user_id, opportunity_id);
 CREATE INDEX idx_match_scores_ranking ON public.match_scores(user_id, overall_score DESC);
+CREATE INDEX idx_match_scores_user_time ON public.match_scores(user_id, calculated_at DESC);
 ALTER TABLE public.eligibility_assessments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.eligibility_assessments FORCE ROW LEVEL SECURITY;
 ALTER TABLE public.match_scores ENABLE ROW LEVEL SECURITY;

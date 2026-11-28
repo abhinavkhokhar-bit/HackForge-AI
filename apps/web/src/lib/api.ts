@@ -446,3 +446,106 @@ export async function fetchEligibilityAssessment(
 
   return handleResponse<EligibilityAssessment>(res);
 }
+
+export type MatchConfidence = "HIGH" | "MEDIUM" | "LOW";
+
+export type MatchEligibilityContext =
+  | "ELIGIBLE"
+  | "NEEDS_VERIFICATION"
+  | "INELIGIBLE"
+  | "NOT_ASSESSED";
+
+export interface FactorScoreBreakdown {
+  factor_id: string;
+  factor_name: string;
+  weight: number;
+  earned_points: number;
+  max_points: number;
+  is_available: boolean;
+  explanation: string;
+  matched_items: string[];
+  missing_items: string[];
+  unavailable_reason?: string | null;
+}
+
+export interface OpportunityMatchScore {
+  id: string;
+  user_id: string;
+  opportunity_id: string;
+  overall_score: number;
+  coverage_percentage: number;
+  confidence: MatchConfidence;
+  eligibility_status: MatchEligibilityContext;
+  is_actionable: boolean;
+  action_recommendation: string;
+  factor_breakdowns: FactorScoreBreakdown[];
+  strongest_factors: string[];
+  weakest_factors: string[];
+  missing_skills: string[];
+  missing_technologies: string[];
+  improvement_recommendations: string[];
+  calculated_at: string;
+  algorithm_version: string;
+}
+
+/**
+ * Evaluates the authenticated competitor's profile fit against an opportunity.
+ */
+export async function evaluateOpportunityMatch(
+  idOrSlug: string,
+  token?: string | null
+): Promise<OpportunityMatchScore> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/opportunities/${encodeURIComponent(idOrSlug)}/match`;
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers: buildHeaders(token),
+    cache: "no-store",
+  });
+
+  return handleResponse<OpportunityMatchScore>(res);
+}
+
+/**
+ * Fetches an existing match score for the authenticated user on an opportunity.
+ */
+export async function fetchOpportunityMatch(
+  idOrSlug: string,
+  token?: string | null
+): Promise<OpportunityMatchScore | null> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/opportunities/${encodeURIComponent(idOrSlug)}/match`;
+
+  const res = await fetch(url, {
+    method: "GET",
+    headers: buildHeaders(token),
+    cache: "no-store",
+  });
+
+  if (res.status === 404) {
+    return null;
+  }
+
+  return handleResponse<OpportunityMatchScore>(res);
+}
+
+/**
+ * Fetches ranked opportunity match scores for the authenticated user.
+ */
+export async function fetchUserMatches(
+  limit: number = 20,
+  offset: number = 0,
+  token?: string | null
+): Promise<OpportunityMatchScore[]> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/matches?limit=${limit}&offset=${offset}`;
+
+  const res = await fetch(url, {
+    method: "GET",
+    headers: buildHeaders(token),
+    cache: "no-store",
+  });
+
+  return handleResponse<OpportunityMatchScore[]>(res);
+}

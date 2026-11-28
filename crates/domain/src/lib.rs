@@ -6,6 +6,7 @@
 
 pub mod auth;
 pub mod eligibility;
+pub mod matching;
 pub mod opportunity;
 pub mod profile;
 
@@ -15,6 +16,12 @@ pub use eligibility::{
     evaluate_rule_with_policy, AssessmentStatus, EligibilityAssessment, EligibilityRule,
     EvidenceEvaluationStatus, EvidencePolicy, PrivacyProfileSnapshot, RequirementFinding,
     RequirementOutcome, RuleCategory, RuleEvidenceFinding, RuleOperator,
+};
+pub use matching::{
+    evaluate_available_time_fit, evaluate_context_fit, evaluate_experience_level_fit,
+    evaluate_opportunity_match, evaluate_skills_overlap, evaluate_technology_overlap,
+    extract_target_skills, normalize_tokens, FactorScoreBreakdown, MatchConfidence,
+    MatchEligibilityContext, OpportunityMatchScore, MATCHING_ALGORITHM_VERSION,
 };
 pub use opportunity::{
     CreateEvidenceRequest, CreateOpportunityRequest, CreateSourceRequest, Opportunity,
