@@ -110,34 +110,37 @@ proptest! {
 }
 ```
 
-### 3.2 Matching Engine Invariants (Design — TESTED: NO)
+### 3.2 Matching Engine Invariants (Engine v1.1.0 Hardening)
+
+1. **Defensible Dimensions:** No invented defaults. Category-based experience defaults and duration-based weekly hour estimates are prohibited. Dimensions evaluate ONLY when verified rules exist.
+2. **Explicit Factor Data Status:** Every factor emits an explicit status (`AVAILABLE`, `UNKNOWN_PROFILE_DATA`, `UNKNOWN_OPPORTUNITY_DATA`, `NOT_APPLICABLE`). Unknown data is never silently treated as known zero or perfect match.
+3. **No Eligibility Overlap:** Context Fit is deactivated (`NOT_APPLICABLE`) to eliminate double-counting of eligibility rules (country, format, student status) and unverified link counts.
+4. **Mathematical Normalization:** When a subset of dimensions has verified data, scores are normalized across available weights:
+   $$\text{overall\_score} = \text{round}\left(\frac{\sum_{\text{Available}} \text{EarnedPoints}}{\sum_{\text{Available}} \text{Weight}} \times 100\right)$$
+   Coverage is computed strictly over available dimensions:
+   $$\text{coverage\_percentage} = \text{round}\left(\frac{\sum_{\text{Available}} \text{Weight}}{100} \times 100\right)$$
+5. **Actionability Gating:** `is_actionable = false` whenever:
+   - `eligibility_status IN ('INELIGIBLE', 'NEEDS_VERIFICATION', 'NOT_ASSESSED')`, or
+   - `coverage_percentage < 40%` (insufficient data).
+
 ```rust
-// Invariant 4: Score Bounded in [0.0, 100.0]
-proptest! {
-    #[test]
-    fn test_match_score_bounds(
-        profile in arb_user_profile(),
-        opp in arb_opportunity(),
-        status in arb_eligibility_status()
-    ) {
-        let score = MatchingEngine::calculate(&profile, &opp, status);
-        prop_assert!(score.overall_score >= 0.0);
-        prop_assert!(score.overall_score <= 100.0);
-    }
+// Verified Invariant: Missing data lowers coverage and marks factor unavailable without inventing points
+#[test]
+fn test_property_empty_technologies_lowers_coverage() {
+    let mut opp = make_test_opportunity(opp_id);
+    opp.technologies.clear(); // Empty target technologies
+    let score = evaluate_opportunity_match(user_id, &opp, &[], &user, Some(AssessmentStatus::Eligible), Utc::now());
+    assert_eq!(score.factor_breakdowns[1].is_available, false);
+    assert_eq!(score.factor_breakdowns[1].status, FactorDataStatus::UnknownOpportunityData);
 }
 
-// Invariant 5: Ineligible Status Heavily Penalizes Match Score
-proptest! {
-    #[test]
-    fn test_ineligible_heavily_penalized(
-        profile in arb_user_profile(),
-        opp in arb_opportunity()
-    ) {
-        let eligible_score = MatchingEngine::calculate(&profile, &opp, EligibilityStatus::Eligible);
-        let ineligible_score = MatchingEngine::calculate(&profile, &opp, EligibilityStatus::Ineligible);
-        prop_assert!(ineligible_score.overall_score < eligible_score.overall_score);
-        prop_assert_eq!(ineligible_score.breakdown.eligibility_multiplier.score, 0.0);
-    }
+// Verified Invariant: Ineligible or Low-Coverage candidates are never actionable
+#[test]
+fn test_property_insufficient_data_coverage_is_not_actionable() {
+    let score = evaluate_opportunity_match(user_id, &opp, &[skill_rule], &user, Some(AssessmentStatus::Eligible), Utc::now());
+    // Only 30% coverage (skills) -> Low confidence -> is_actionable = false
+    assert_eq!(score.coverage_percentage, 30);
+    assert_eq!(score.is_actionable, false);
 }
 ```
 

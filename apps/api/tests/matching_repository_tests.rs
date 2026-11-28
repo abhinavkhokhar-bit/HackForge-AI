@@ -5,7 +5,7 @@ use domain::eligibility::{AssessmentStatus, EligibilityRule, RuleCategory, RuleO
 use domain::matching::{
     evaluate_available_time_fit, evaluate_context_fit, evaluate_experience_level_fit,
     evaluate_opportunity_match, evaluate_skills_overlap, evaluate_technology_overlap,
-    MatchConfidence, MatchEligibilityContext, OpportunityMatchScore,
+    FactorDataStatus, MatchConfidence, MatchEligibilityContext, OpportunityMatchScore,
 };
 use domain::opportunity::{Opportunity, OpportunityCategory, OpportunityFormat, OpportunityStatus};
 use domain::profile::{DegreeLevel, ExperienceLevel, UserProfile};
@@ -79,13 +79,13 @@ fn make_test_opportunity(opp_id: Uuid) -> Opportunity {
 }
 
 #[test]
-fn test_property_perfect_match_yields_high_score_and_confidence() {
+fn test_property_full_requirements_yields_high_score_and_high_coverage() {
     let user_id = Uuid::new_v4();
     let opp_id = Uuid::new_v4();
     let user = make_test_user(user_id);
     let opp = make_test_opportunity(opp_id);
 
-    let rule = EligibilityRule {
+    let skill_rule = EligibilityRule {
         id: Uuid::new_v4(),
         opportunity_id: opp_id,
         rule_category: RuleCategory::SkillTechnology,
@@ -98,23 +98,130 @@ fn test_property_perfect_match_yields_high_score_and_confidence() {
         created_at: Utc::now(),
     };
 
+    let exp_rule = EligibilityRule {
+        id: Uuid::new_v4(),
+        opportunity_id: opp_id,
+        rule_category: RuleCategory::ExperienceLevel,
+        rule_operator: RuleOperator::Gte,
+        expected_value: serde_json::json!({
+            "min_experience_level": "Senior"
+        }),
+        is_mandatory: false,
+        description: "Senior level".to_string(),
+        created_at: Utc::now(),
+    };
+
+    let time_rule = EligibilityRule {
+        id: Uuid::new_v4(),
+        opportunity_id: opp_id,
+        rule_category: RuleCategory::Custom,
+        rule_operator: RuleOperator::Gte,
+        expected_value: serde_json::json!({
+            "required_hours_per_week": 20
+        }),
+        is_mandatory: false,
+        description: "20 hours per week".to_string(),
+        created_at: Utc::now(),
+    };
+
     let score = evaluate_opportunity_match(
         user_id,
         &opp,
-        &[rule],
+        &[skill_rule, exp_rule, time_rule],
         &user,
         Some(AssessmentStatus::Eligible),
         Utc::now(),
     );
 
-    assert!(score.overall_score >= 90, "Expected >= 90, got {}", score.overall_score);
-    assert_eq!(score.coverage_percentage, 100);
+    assert_eq!(score.overall_score, 100, "Expected 100, got {}", score.overall_score);
+    // 30 (skills) + 25 (tech) + 15 (exp) + 15 (time) = 85% coverage
+    assert_eq!(score.coverage_percentage, 85);
     assert_eq!(score.confidence, MatchConfidence::High);
     assert_eq!(score.eligibility_status, MatchEligibilityContext::Eligible);
     assert!(score.is_actionable);
-    assert!(score.action_recommendation.contains("EXCELLENT MATCH"));
+    assert!(score.action_recommendation.contains("EXCELLENT FIT"));
     assert!(score.missing_skills.is_empty());
     assert!(score.missing_technologies.is_empty());
+}
+
+#[test]
+fn test_property_insufficient_data_coverage_is_not_actionable() {
+    let user_id = Uuid::new_v4();
+    let opp_id = Uuid::new_v4();
+    let user = make_test_user(user_id);
+    let mut opp = make_test_opportunity(opp_id);
+    opp.technologies.clear(); // No tech (weight 25 unavailable)
+
+    // Only skills rule present (weight 30 = 30% coverage < 40%)
+    let skill_rule = EligibilityRule {
+        id: Uuid::new_v4(),
+        opportunity_id: opp_id,
+        rule_category: RuleCategory::SkillTechnology,
+        rule_operator: RuleOperator::ContainsAll,
+        expected_value: serde_json::json!({
+            "skills": ["Rust"]
+        }),
+        is_mandatory: true,
+        description: "Target skills".to_string(),
+        created_at: Utc::now(),
+    };
+
+    let score = evaluate_opportunity_match(
+        user_id,
+        &opp,
+        &[skill_rule],
+        &user,
+        Some(AssessmentStatus::Eligible),
+        Utc::now(),
+    );
+
+    assert_eq!(score.coverage_percentage, 30);
+    assert_eq!(score.confidence, MatchConfidence::Low);
+    assert_eq!(score.is_actionable, false, "Coverage < 40% must NOT be actionable");
+    assert!(score.action_recommendation.contains("INSUFFICIENT DATA"));
+}
+
+#[test]
+fn test_property_distinguishes_unknown_profile_and_opportunity_data() {
+    let user_id = Uuid::new_v4();
+    let opp_id = Uuid::new_v4();
+    let mut user = make_test_user(user_id);
+    user.skills.clear();
+    let opp = make_test_opportunity(opp_id);
+
+    let skill_rule = EligibilityRule {
+        id: Uuid::new_v4(),
+        opportunity_id: opp_id,
+        rule_category: RuleCategory::SkillTechnology,
+        rule_operator: RuleOperator::ContainsAll,
+        expected_value: serde_json::json!({
+            "skills": ["Rust"]
+        }),
+        is_mandatory: true,
+        description: "Target skills".to_string(),
+        created_at: Utc::now(),
+    };
+
+    let score = evaluate_opportunity_match(
+        user_id,
+        &opp,
+        &[skill_rule],
+        &user,
+        Some(AssessmentStatus::Eligible),
+        Utc::now(),
+    );
+
+    // Factor 1 has skill rule on opp, but profile has empty skills
+    assert_eq!(score.factor_breakdowns[0].status, FactorDataStatus::UnknownProfileData);
+    assert_eq!(score.factor_breakdowns[0].is_available, false);
+
+    // Factor 3 has no experience rule on opportunity
+    assert_eq!(score.factor_breakdowns[2].status, FactorDataStatus::UnknownOpportunityData);
+    assert_eq!(score.factor_breakdowns[2].is_available, false);
+
+    // Factor 5 is deactivated
+    assert_eq!(score.factor_breakdowns[4].status, FactorDataStatus::NotApplicable);
+    assert_eq!(score.factor_breakdowns[4].is_available, false);
 }
 
 #[test]
@@ -176,8 +283,8 @@ fn test_property_empty_technologies_lowers_coverage() {
         Utc::now(),
     );
 
-    assert!(score.coverage_percentage < 100);
     assert_eq!(score.factor_breakdowns[1].is_available, false);
+    assert_eq!(score.factor_breakdowns[1].status, FactorDataStatus::UnknownOpportunityData);
     assert_eq!(
         score.factor_breakdowns[1].unavailable_reason,
         Some("No target technologies specified on opportunity.".to_string())

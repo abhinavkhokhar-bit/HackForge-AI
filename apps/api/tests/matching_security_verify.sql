@@ -73,18 +73,31 @@ BEGIN
     END;
 
     -- -------------------------------------------------------------------------
-    -- 2. Insert Base Records for User A and User B
+    -- 2. Insert Base Records for User A and User B & Verify is_actionable Default
     -- -------------------------------------------------------------------------
+    -- 2.1 Default is_actionable must be FALSE
     INSERT INTO public.match_scores (
         id, user_id, opportunity_id, overall_score, skills_score, eligibility_score,
         time_commitment_score, portfolio_score, contributing_factors, coverage_percentage,
-        confidence_level, eligibility_status, is_actionable, action_recommendation
+        confidence_level, eligibility_status, action_recommendation
     ) VALUES (
         v_score_id, v_user_a, v_opp_id, 88.0, 90.0, 100.0, 85.0, 80.0,
-        '{"factor_breakdowns": []}'::jsonb, 90.0, 'HIGH', 'ELIGIBLE', TRUE, 'Great match'
+        '{"factor_breakdowns": []}'::jsonb, 90.0, 'HIGH', 'ELIGIBLE', 'Great match'
     );
 
-    -- 2.1 Unique constraint on (user_id, opportunity_id) & upsert
+    DECLARE
+        v_actionable_default BOOLEAN;
+    BEGIN
+        SELECT is_actionable INTO v_actionable_default FROM public.match_scores WHERE id = v_score_id;
+        IF v_actionable_default IS NOT FALSE THEN
+            RAISE EXCEPTION 'DEFAULT VIOLATION: is_actionable must default to FALSE, got %', v_actionable_default;
+        END IF;
+        RAISE NOTICE 'ASSERTION 4 PASSED: is_actionable defaults to FALSE on unexplicit insert';
+    END;
+
+    -- 2.2 Explicitly update is_actionable and test upsert
+    UPDATE public.match_scores SET is_actionable = TRUE WHERE id = v_score_id;
+
     INSERT INTO public.match_scores (
         user_id, opportunity_id, overall_score, skills_score, eligibility_score,
         time_commitment_score, portfolio_score, contributing_factors, coverage_percentage,
@@ -100,7 +113,7 @@ BEGIN
     IF v_count <> 92 THEN
         RAISE EXCEPTION 'UPSERT FAILED: Expected overall_score 92, got %', v_count;
     END IF;
-    RAISE NOTICE 'ASSERTION 4 PASSED: Unique constraint and upsert behavior validated';
+    RAISE NOTICE 'ASSERTION 5 PASSED: Unique constraint and upsert behavior validated';
 
     -- -------------------------------------------------------------------------
     -- 3. Row-Level Security: Authenticated User Isolation
@@ -115,7 +128,7 @@ BEGIN
     IF v_count <> 1 THEN
         RAISE EXCEPTION 'RLS FAILED: User A cannot read own match score (count = %)', v_count;
     END IF;
-    RAISE NOTICE 'ASSERTION 5 PASSED: User A can read own match score';
+    RAISE NOTICE 'ASSERTION 6 PASSED: User A can read own match score';
 
     -- 3.2 User B cannot read User A's match score
     PERFORM set_config('request.jwt.claim.sub', v_user_b::text, true);
@@ -124,7 +137,7 @@ BEGIN
     IF v_count <> 0 THEN
         RAISE EXCEPTION 'RLS VIOLATION: User B can read User A match score! (count = %)', v_count;
     END IF;
-    RAISE NOTICE 'ASSERTION 6 PASSED: User B cannot read User A match score (RLS returns 0 rows)';
+    RAISE NOTICE 'ASSERTION 7 PASSED: User B cannot read User A match score (RLS returns 0 rows)';
 
     -- 3.3 User B cannot update User A's match score
     UPDATE public.match_scores SET overall_score = 10.0 WHERE user_id = v_user_a;
@@ -132,7 +145,7 @@ BEGIN
     IF v_count <> 0 THEN
         RAISE EXCEPTION 'RLS VIOLATION: User B updated User A match score!';
     END IF;
-    RAISE NOTICE 'ASSERTION 7 PASSED: User B cannot update User A match score (0 rows affected)';
+    RAISE NOTICE 'ASSERTION 8 PASSED: User B cannot update User A match score (0 rows affected)';
 
     -- 3.4 User B cannot delete User A's match score
     DELETE FROM public.match_scores WHERE user_id = v_user_a;
@@ -140,7 +153,7 @@ BEGIN
     IF v_count <> 0 THEN
         RAISE EXCEPTION 'RLS VIOLATION: User B deleted User A match score!';
     END IF;
-    RAISE NOTICE 'ASSERTION 8 PASSED: User B cannot delete User A match score';
+    RAISE NOTICE 'ASSERTION 9 PASSED: User B cannot delete User A match score';
 
     -- 3.5 User B cannot insert match score under User A's user_id
     BEGIN
@@ -153,7 +166,7 @@ BEGIN
         );
         RAISE EXCEPTION 'RLS VIOLATION: User B inserted match score for User A!';
     EXCEPTION WHEN insufficient_privilege OR check_violation THEN
-        RAISE NOTICE 'ASSERTION 9 PASSED: User B cannot insert match score under User A user_id';
+        RAISE NOTICE 'ASSERTION 10 PASSED: User B cannot insert match score under User A user_id';
     END;
 
     -- -------------------------------------------------------------------------
@@ -167,7 +180,7 @@ BEGIN
         SELECT COUNT(*) INTO v_count FROM public.match_scores;
         RAISE EXCEPTION 'SECURITY VIOLATION: Anon read match_scores table!';
     EXCEPTION WHEN insufficient_privilege THEN
-        RAISE NOTICE 'ASSERTION 10 PASSED: Anon user cannot read match_scores (table permission denied)';
+        RAISE NOTICE 'ASSERTION 11 PASSED: Anon user cannot read match_scores (table permission denied)';
     END;
 
     BEGIN
@@ -179,7 +192,7 @@ BEGIN
         );
         RAISE EXCEPTION 'SECURITY VIOLATION: Anon inserted into match_scores!';
     EXCEPTION WHEN insufficient_privilege THEN
-        RAISE NOTICE 'ASSERTION 11 PASSED: Anon user cannot insert match scores';
+        RAISE NOTICE 'ASSERTION 12 PASSED: Anon user cannot insert match scores';
     END;
 
     -- -------------------------------------------------------------------------
@@ -194,7 +207,7 @@ BEGIN
     IF v_count <> 1 THEN
         RAISE EXCEPTION 'BACKEND RLS FAILED: Backend user cannot read own match score (count = %)', v_count;
     END IF;
-    RAISE NOTICE 'ASSERTION 12 PASSED: Backend user under identity context can read own match score';
+    RAISE NOTICE 'ASSERTION 13 PASSED: Backend user under identity context can read own match score';
 
     -- 5.2 Backend with Admin context can read all match scores
     PERFORM set_config('request.jwt.claim.sub', v_admin_id::text, true);
@@ -204,10 +217,10 @@ BEGIN
     IF v_count < 1 THEN
         RAISE EXCEPTION 'ADMIN RLS FAILED: Admin context cannot read match scores!';
     END IF;
-    RAISE NOTICE 'ASSERTION 13 PASSED: Backend admin context can read all match scores';
+    RAISE NOTICE 'ASSERTION 14 PASSED: Backend admin context can read all match scores';
 
     -- Cleanup test data
     DELETE FROM public.match_scores WHERE user_id IN (v_user_a, v_user_b);
 
-    RAISE NOTICE '=== ALL 13 MATCHING SECURITY & RLS ASSERTIONS PASSED ===';
+    RAISE NOTICE '=== ALL 14 MATCHING SECURITY & RLS ASSERTIONS PASSED ===';
 END $$;

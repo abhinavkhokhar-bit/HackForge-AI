@@ -865,3 +865,24 @@ Executed against live PostgreSQL 16 engine (`docker exec hackforge-opp-test psql
 - `TEST PASSED: Invalid status rejected by check constraint`
 - `=== ALL OPPORTUNITY SECURITY & RLS VERIFICATION TESTS PASSED (17/17) ===`
 
+### 7.5 Verified PostgreSQL 16 Test Results (Prompt 07 & 07.1 Matching Engine Hardening Suite)
+
+Executed against live PostgreSQL 16 engine (`docker exec pg_audit_071 psql -U postgres -d postgres -f apps/api/tests/matching_security_verify.sql`):
+
+- `ASSERTION 1 PASSED: Invalid coverage_percentage (> 100) rejected by check constraint`
+- `ASSERTION 2 PASSED: Invalid confidence_level rejected by check constraint`
+- `ASSERTION 3 PASSED: Invalid eligibility_status rejected by check constraint`
+- `ASSERTION 4 PASSED: is_actionable defaults to FALSE on unexplicit insert (Migration 20261128000003)`
+- `ASSERTION 5 PASSED: Unique constraint and upsert behavior validated`
+- `ASSERTION 6 PASSED: User A can read own match score`
+- `ASSERTION 7 PASSED: User B cannot read User A match score (RLS returns 0 rows)`
+- `ASSERTION 8 PASSED: User B cannot update User A match score (0 rows affected)`
+- `ASSERTION 9 PASSED: User B cannot delete User A match score`
+- `ASSERTION 10 PASSED: User B cannot insert match score under User A user_id`
+- `ASSERTION 11 PASSED: Anon user cannot read match_scores (table permission denied)`
+- `ASSERTION 12 PASSED: Anon user cannot insert match scores`
+- `ASSERTION 13 PASSED: Backend user under identity context can read own match score`
+- `ASSERTION 14 PASSED: Backend admin context can read all match scores`
+- `=== ALL 14 MATCHING SECURITY & RLS ASSERTIONS PASSED ===`
+
+

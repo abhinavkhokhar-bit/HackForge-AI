@@ -461,24 +461,32 @@ Protected endpoints require a valid Supabase JWT in the `Authorization: Bearer <
 
 ---
 
-### 2.8 Explainable Opportunity Matching Endpoints (Prompt 07)
+### 2.8 Explainable Opportunity Matching Endpoints (Prompt 07 & 07.1)
 
 #### `POST /api/v1/opportunities/{id}/match`
 - **Auth:** Authenticated User (Bearer JWT with `role = "authenticated"`)
 - **Description:** Evaluates the authenticated user's profile against the opportunity across 5 transparent dimensions: Skills Overlap (30%), Technology Overlap (25%), Experience-Level Fit (15%), Available-Time Fit (15%), and Context/Preference Fit (15%). Stores or updates the resulting score in `public.match_scores`.
-- **Critical Invariant:** Eligibility determines whether a user *can* participate; matching determines how well the opportunity *fits*. Matching never overrides eligibility. Ineligible competitors are clearly marked with `is_actionable = false` and warning messages.
+- **Critical Invariants (Engine v1.1.0):**
+  - **Eligibility Separation:** Eligibility determines whether a user *can* participate; matching determines how well the opportunity *fits*. Matching never overrides eligibility.
+  - **Missing-Data Semantics:** Each factor breakdown contains an explicit `status` (`AVAILABLE`, `UNKNOWN_PROFILE_DATA`, `UNKNOWN_OPPORTUNITY_DATA`, `NOT_APPLICABLE`). Unknown data is never silently treated as known zero or perfect match.
+  - **Defensible Dimensions:** Category-based experience baselines and duration-based hour estimates are prohibited; explicit rules are mandatory. Dimension 5 (Context Fit) is deactivated (`NOT_APPLICABLE`) to eliminate double-counting of eligibility rules and URL count inflation.
+  - **Mathematical Normalization:** Score is normalized across available factor weights: $\text{overall\_score} = \text{round}\left(\frac{\sum_{\text{Available}} \text{EarnedPoints}}{\sum_{\text{Available}} \text{Weight}} \times 100\right)$ when covered weight $> 0$.
+  - **Coverage & Confidence Thresholds:** High ($\ge 70\%$), Medium ($40\text{--}69\%$), Low ($< 40\%$).
+  - **Actionability Gating:** `is_actionable = false` whenever:
+    1. `eligibility_status IN ('INELIGIBLE', 'NEEDS_VERIFICATION', 'NOT_ASSESSED')`, or
+    2. `coverage_percentage < 40%` (insufficient data).
 - **Response `200 OK`:**
 ```json
 {
   "id": "f2222222-2222-4222-8222-222222222222",
   "user_id": "11111111-1111-4111-8111-111111111111",
   "opportunity_id": "c1f7b779-1bf4-4f68-98e3-0d5b4528148e",
-  "overall_score": 88,
-  "coverage_percentage": 100,
+  "overall_score": 92,
+  "coverage_percentage": 70,
   "confidence": "HIGH",
   "eligibility_status": "ELIGIBLE",
   "is_actionable": true,
-  "action_recommendation": "EXCELLENT MATCH: Your technical background, availability, and experience strongly align with this opportunity. Highly recommended for participation.",
+  "action_recommendation": "EXCELLENT FIT: Your technical stack and skills strongly align with verified opportunity requirements. Recommended for participation.",
   "factor_breakdowns": [
     {
       "factor_id": "skills_overlap",
@@ -487,6 +495,7 @@ Protected endpoints require a valid Supabase JWT in the `Authorization: Bearer <
       "earned_points": 30,
       "max_points": 30,
       "is_available": true,
+      "status": "AVAILABLE",
       "explanation": "Complete skill match (2 of 2 matched): rust, systems architecture.",
       "matched_items": ["rust", "systems architecture"],
       "missing_items": [],
@@ -499,6 +508,7 @@ Protected endpoints require a valid Supabase JWT in the `Authorization: Bearer <
       "earned_points": 20,
       "max_points": 25,
       "is_available": true,
+      "status": "AVAILABLE",
       "explanation": "Stack overlap of 4/5: matched docker, next.js, postgresql, rust; opportunity also utilizes axum.",
       "matched_items": ["docker", "next.js", "postgresql", "rust"],
       "missing_items": ["axum"],
@@ -508,10 +518,11 @@ Protected endpoints require a valid Supabase JWT in the `Authorization: Bearer <
       "factor_id": "experience_level_fit",
       "factor_name": "Experience-Level Fit",
       "weight": 15,
-      "earned_points": 13,
+      "earned_points": 15,
       "max_points": 15,
       "is_available": true,
-      "explanation": "Strong qualification: Competitor level Expert comfortably meets and exceeds expected target level (intermediate).",
+      "status": "AVAILABLE",
+      "explanation": "Strong qualification: Competitor level Expert comfortably meets and exceeds organizer target level (Senior).",
       "matched_items": ["user_level: Expert"],
       "missing_items": [],
       "unavailable_reason": null
@@ -520,33 +531,33 @@ Protected endpoints require a valid Supabase JWT in the `Authorization: Bearer <
       "factor_id": "available_time_fit",
       "factor_name": "Available-Time Fit",
       "weight": 15,
-      "earned_points": 15,
+      "earned_points": 0,
       "max_points": 15,
-      "is_available": true,
-      "explanation": "Full time availability: Competitor has 25h/week available, fully covering estimated requirement of 20h/week over 3 days.",
+      "is_available": false,
+      "status": "UNKNOWN_OPPORTUNITY_DATA",
+      "explanation": "Opportunity does not specify an explicit weekly hour commitment requirement (unproven duration estimates are prohibited).",
       "matched_items": ["available: 25h/week"],
       "missing_items": [],
-      "unavailable_reason": null
+      "unavailable_reason": "No explicit weekly time commitment specified by opportunity organizer."
     },
     {
       "factor_id": "context_fit",
       "factor_name": "Opportunity Preference & Context Fit",
       "weight": 15,
-      "earned_points": 15,
+      "earned_points": 0,
       "max_points": 15,
-      "is_available": true,
-      "explanation": "Online format guarantees zero geographical friction (7/7). Open professional/student category welcome (4/4). Both portfolio and GitHub profile provided, demonstrating verifiable building history (4/4).",
-      "matched_items": ["format: Online"],
+      "is_available": false,
+      "status": "NOT_APPLICABLE",
+      "explanation": "Dimension is currently deactivated to eliminate double-counting of eligibility rules (country restrictions, format attendance, student status) and unverified URL counts.",
+      "matched_items": [],
       "missing_items": [],
-      "unavailable_reason": null
+      "unavailable_reason": "Deactivated to prevent eligibility double-counting and unverified profile link inflation."
     }
   ],
   "strongest_factors": [
     "Skills Overlap",
     "Technology Overlap",
-    "Experience-Level Fit",
-    "Available-Time Fit",
-    "Opportunity Preference & Context Fit"
+    "Experience-Level Fit"
   ],
   "weakest_factors": [],
   "missing_skills": [],
@@ -555,8 +566,9 @@ Protected endpoints require a valid Supabase JWT in the `Authorization: Bearer <
     "Build or document projects utilizing the core stack: axum."
   ],
   "calculated_at": "2026-11-28T22:30:00Z",
-  "algorithm_version": "1.0.0"
+  "algorithm_version": "1.1.0"
 }
+```
 ```
 - **Response `404 Not Found` (RFC 7807):** Opportunity does not exist or is not visible.
 - **Response `422 Unprocessable Entity` (RFC 7807):** Profile has not yet been configured.

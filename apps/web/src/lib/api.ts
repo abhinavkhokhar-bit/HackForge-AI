@@ -455,6 +455,12 @@ export type MatchEligibilityContext =
   | "INELIGIBLE"
   | "NOT_ASSESSED";
 
+export type FactorDataStatus =
+  | "AVAILABLE"
+  | "UNKNOWN_PROFILE_DATA"
+  | "UNKNOWN_OPPORTUNITY_DATA"
+  | "NOT_APPLICABLE";
+
 export interface FactorScoreBreakdown {
   factor_id: string;
   factor_name: string;
@@ -462,6 +468,7 @@ export interface FactorScoreBreakdown {
   earned_points: number;
   max_points: number;
   is_available: boolean;
+  status: FactorDataStatus;
   explanation: string;
   matched_items: string[];
   missing_items: string[];

@@ -550,10 +550,10 @@ export default function OpportunityDetailPage({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <h2 className="text-lg font-bold tracking-tight text-foreground font-mono uppercase text-xs">
-              Explainable Opportunity Match Score
+              Explainable Opportunity Compatibility Fit
             </h2>
             <p className="text-xs text-muted-foreground">
-              Deterministic 100-point fit evaluation across skills, technology stack, experience level, available time, and context.
+              Deterministic compatibility evaluation across verified skills, technology stack, experience level, and available time.
             </p>
           </div>
 
@@ -625,6 +625,21 @@ export default function OpportunityDetailPage({
                 </div>
               </div>
 
+              {/* Insufficient Data Warning if coverage < 40% */}
+              {matchScore.coverage_percentage < 40 && (
+                <div className="p-3 rounded-xl border border-rose-500/40 bg-rose-500/10 text-xs text-rose-900 dark:text-rose-200 flex items-start gap-2.5">
+                  <span className="text-sm">⚠️</span>
+                  <div className="space-y-0.5">
+                    <p className="font-semibold uppercase tracking-wider text-[11px]">
+                      Insufficient Data Coverage ({matchScore.coverage_percentage}%)
+                    </p>
+                    <p className="text-[11px] leading-relaxed">
+                      Less than 40% of scoring dimensions have verified data. This score is provisional, non-actionable, and cannot be used for application recommendations. Populate missing profile information or wait for verified organizer data.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {/* Eligibility Warning Banner if not ELIGIBLE */}
               {matchScore.eligibility_status !== "ELIGIBLE" && (
                 <div className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
@@ -634,14 +649,14 @@ export default function OpportunityDetailPage({
                       Eligibility Status: {matchScore.eligibility_status.replace("_", " ")}
                     </p>
                     <p className="text-[11px] leading-relaxed">
-                      High match score does not guarantee eligibility. Ensure all mandatory eligibility rules are satisfied before dedicating time or resources.
+                      Compatibility fit does not override eligibility. You must meet all mandatory eligibility rules before dedicating resources or applying.
                     </p>
                   </div>
                 </div>
               )}
             </div>
 
-            {/* 5 Factors Breakdown Grid */}
+            {/* Scoring Factors Breakdown Grid */}
             <div className="space-y-3">
               <h3 className="text-xs font-mono uppercase text-muted-foreground tracking-wider">
                 Scoring Breakdown by Dimension
@@ -654,9 +669,30 @@ export default function OpportunityDetailPage({
                     className="p-4 rounded-xl border border-border bg-card/40 space-y-2 text-xs"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold text-foreground text-xs">{f.factor_name}</span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-foreground text-xs">{f.factor_name}</span>
+                        <span
+                          className={`font-mono text-[9px] uppercase px-1.5 py-0.5 rounded font-semibold ${
+                            f.status === "AVAILABLE"
+                              ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
+                              : f.status === "UNKNOWN_PROFILE_DATA"
+                              ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
+                              : f.status === "UNKNOWN_OPPORTUNITY_DATA"
+                              ? "bg-slate-500/10 text-slate-600 dark:text-slate-400 border border-slate-500/20"
+                              : "bg-muted text-muted-foreground border border-border"
+                          }`}
+                        >
+                          {f.status === "AVAILABLE"
+                            ? "Available"
+                            : f.status === "UNKNOWN_PROFILE_DATA"
+                            ? "Profile Incomplete"
+                            : f.status === "UNKNOWN_OPPORTUNITY_DATA"
+                            ? "Unspecified"
+                            : "Deactivated"}
+                        </span>
+                      </div>
                       <span className="font-mono text-xs font-bold text-foreground">
-                        {f.earned_points} / {f.max_points} pts
+                        {f.is_available ? `${f.earned_points} / ${f.max_points} pts` : `0 / ${f.max_points} pts (N/A)`}
                       </span>
                     </div>
 
@@ -670,7 +706,7 @@ export default function OpportunityDetailPage({
                               : f.earned_points / f.max_points >= 0.4
                               ? "bg-amber-500"
                               : "bg-rose-500"
-                            : "bg-muted-foreground/30"
+                            : "bg-muted-foreground/20"
                         }`}
                         style={{
                           width: `${f.is_available ? (f.earned_points / f.max_points) * 100 : 0}%`,
