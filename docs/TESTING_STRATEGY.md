@@ -254,3 +254,21 @@ npm run test:unit
 npx playwright test --project=chromium
 ```
 All stages must exit with `0` for branch protection rules to allow merge.
+
+---
+
+## 7. Frontend Integration Verification Gates (Prompt 09)
+
+The integrated web application was verified across the following gates:
+1. **Type Safety & Zero Diagnostics:**
+   - `tsc --noEmit` executed with exit code `0`.
+   - All profile operations, query strings, and strategy structures strongly typed against backend DTOs.
+2. **ESLint & Static Analysis:**
+   - `eslint .` executed with exit code `0` and zero warnings.
+3. **Production Static & Dynamic Route Compilation:**
+   - Next.js production build (`next build`) compiled with exit code `0`.
+   - Verified static pre-rendering: `/`, `/_not-found`, `/opportunities`, `/profile`, `/saved`.
+   - Verified dynamic server rendering: `/opportunities/[id]`.
+4. **Responsive Layouts & Accessibility:**
+   - Responsive mobile navigation drawer tested on small viewports with accessible aria attributes.
+   - Jump anchor navigation tested across desktop and mobile screens.

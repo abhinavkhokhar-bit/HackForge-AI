@@ -156,6 +156,74 @@ export interface SavedOpportunityItem {
   opportunity: OpportunitySummary;
 }
 
+export type DegreeLevel =
+  | "high_school"
+  | "undergraduate"
+  | "masters"
+  | "phd"
+  | "bootcamp"
+  | "none";
+
+export type ExperienceLevel =
+  | "beginner"
+  | "intermediate"
+  | "advanced"
+  | "expert";
+
+export interface UserProfile {
+  user_id: string;
+  full_name: string;
+  country_code: string;
+  residence_region?: string | null;
+  birth_date: string;
+  is_student: boolean;
+  academic_institution?: string | null;
+  graduation_year?: number | null;
+  degree_level?: DegreeLevel | null;
+  skills: string[];
+  primary_technologies: string[];
+  experience_level: ExperienceLevel;
+  available_hours_per_week: number;
+  portfolio_url?: string | null;
+  github_handle?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateProfileRequest {
+  full_name: string;
+  country_code: string;
+  residence_region?: string | null;
+  birth_date: string;
+  is_student: boolean;
+  academic_institution?: string | null;
+  graduation_year?: number | null;
+  degree_level?: DegreeLevel | null;
+  skills?: string[];
+  primary_technologies?: string[];
+  experience_level: ExperienceLevel;
+  available_hours_per_week?: number;
+  portfolio_url?: string | null;
+  github_handle?: string | null;
+}
+
+export interface UpdateProfileRequest {
+  full_name?: string;
+  country_code?: string;
+  residence_region?: string | null;
+  birth_date?: string | null;
+  is_student?: boolean;
+  academic_institution?: string | null;
+  graduation_year?: number | null;
+  degree_level?: DegreeLevel | null;
+  skills?: string[];
+  primary_technologies?: string[];
+  experience_level?: ExperienceLevel;
+  available_hours_per_week?: number;
+  portfolio_url?: string | null;
+  github_handle?: string | null;
+}
+
 export interface ProblemDetails {
   type: string;
   title: string;
@@ -352,6 +420,67 @@ export async function fetchSavedOpportunities(
   });
 
   return handleResponse<SavedOpportunityItem[]>(res);
+}
+
+/**
+ * Fetches current authenticated user profile.
+ * Returns null if the profile has not yet been initialized (404).
+ */
+export async function fetchUserProfile(
+  token?: string | null
+): Promise<UserProfile | null> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/me`;
+
+  const res = await fetch(url, {
+    method: "GET",
+    headers: buildHeaders(token),
+    cache: "no-store",
+  });
+
+  if (res.status === 404) {
+    return null;
+  }
+
+  return handleResponse<UserProfile>(res);
+}
+
+/**
+ * Initializes or fully updates the current authenticated user's profile (PUT /api/v1/me).
+ */
+export async function upsertUserProfile(
+  payload: CreateProfileRequest,
+  token?: string | null
+): Promise<UserProfile> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/me`;
+
+  const res = await fetch(url, {
+    method: "PUT",
+    headers: buildHeaders(token),
+    body: JSON.stringify(payload),
+  });
+
+  return handleResponse<UserProfile>(res);
+}
+
+/**
+ * Partially updates specific fields on the current authenticated user's profile (PATCH /api/v1/me).
+ */
+export async function updateUserProfilePartial(
+  payload: UpdateProfileRequest,
+  token?: string | null
+): Promise<UserProfile> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/me`;
+
+  const res = await fetch(url, {
+    method: "PATCH",
+    headers: buildHeaders(token),
+    body: JSON.stringify(payload),
+  });
+
+  return handleResponse<UserProfile>(res);
 }
 
 export type AssessmentStatus = "ELIGIBLE" | "INELIGIBLE" | "NEEDS_VERIFICATION";

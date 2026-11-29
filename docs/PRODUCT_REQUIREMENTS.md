@@ -150,3 +150,18 @@ gantt
 - Paid payment gateways or premium subscription billing.
 - Real-time team video/audio collaboration.
 - Multi-tenant enterprise SSO (SAML/Okta).
+
+---
+
+## 5. Frontend Product Integration & User Workflows (Prompt 09)
+
+### 5.1 End-to-End Primary Journey
+HackForge AI connects all core backend engines through a unified, responsive client experience:
+1. **Competitor Profile (`/profile`)**: Captures verified personal jurisdiction (ISO country code, age, region), academic standing (student status, institution, graduation year, degree level), technical profile (core skills, primary technologies, experience tier), and weekly sprint bandwidth ($1-168$ hours). Computes dynamic profile readiness with explanations of how missing attributes trigger conservative eligibility warnings and matching uncertainty penalties.
+2. **Catalog Discovery (`/opportunities`)**: Multi-dimensional search, faceted filtering (categories, formats, remote-only, technologies, sorting), and honest date/prize representations.
+3. **Evidence-Grounded Inspection (`/opportunities/[id]#overview` & `#evidence`)**: Verbatim requirement quotes, source URLs, publisher attribution, and retrieval timestamps.
+4. **Deterministic Eligibility Screening (`/opportunities/[id]#eligibility`)**: 3-state output (`ELIGIBLE`, `INELIGIBLE`, `NEEDS_VERIFICATION`) with rule-by-rule breakdowns and evidence citations.
+5. **Opportunity Compatibility Fit (`/opportunities/[id]#matching`)**: Explainable dimensional scoring ($0-100$) across skills, tech stack, experience, and available time with missing-data indicators and confidence metrics.
+6. **Evidence-Grounded Strategy Intelligence (`/opportunities/[id]#strategy`)**: Actionable project concepts, differentiation, architecture, MVP scope, roadmap milestones, risk register, and requirement coverage matrix.
+7. **Saved Shortlist (`/saved`)**: Priority bookmarking (`HIGH`, `MEDIUM`, `LOW`), custom competitor notes, and direct jump to evaluation.
+8. **Navigation Shell (`Navbar.tsx` & `layout.tsx`)**: Responsive header with active link states, mobile drawer menu, and persistent workflow orientation.

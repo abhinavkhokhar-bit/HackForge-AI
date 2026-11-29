@@ -228,18 +228,50 @@ export default function OpportunityDetailPage({
 
   return (
     <div className="space-y-10 max-w-4xl">
-      {/* Navigation Breadcrumb */}
-      <div>
+      {/* Navigation Breadcrumb & Quick Jump Anchors */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-4">
         <Link
           href="/opportunities"
           className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
         >
           &larr; Back to Opportunities
         </Link>
+        <div className="flex items-center gap-2 overflow-x-auto text-xs py-1">
+          <a
+            href="#overview"
+            className="px-2.5 py-1 rounded-md border border-border bg-card/60 hover:bg-muted text-muted-foreground hover:text-foreground transition-colors shrink-0"
+          >
+            Overview
+          </a>
+          <a
+            href="#eligibility"
+            className="px-2.5 py-1 rounded-md border border-border bg-card/60 hover:bg-muted text-muted-foreground hover:text-foreground transition-colors shrink-0"
+          >
+            Eligibility
+          </a>
+          <a
+            href="#matching"
+            className="px-2.5 py-1 rounded-md border border-border bg-card/60 hover:bg-muted text-muted-foreground hover:text-foreground transition-colors shrink-0"
+          >
+            Fit Score
+          </a>
+          <a
+            href="#strategy"
+            className="px-2.5 py-1 rounded-md border border-border bg-card/60 hover:bg-muted text-muted-foreground hover:text-foreground transition-colors shrink-0"
+          >
+            Strategy
+          </a>
+          <a
+            href="#evidence"
+            className="px-2.5 py-1 rounded-md border border-border bg-card/60 hover:bg-muted text-muted-foreground hover:text-foreground transition-colors shrink-0"
+          >
+            Evidence &amp; Sources
+          </a>
+        </div>
       </div>
 
       {/* Main Header Card */}
-      <section className="p-6 sm:p-8 rounded-2xl border border-border bg-card/60 space-y-6">
+      <section id="overview" className="p-6 sm:p-8 rounded-2xl border border-border bg-card/60 space-y-6">
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -385,12 +417,20 @@ export default function OpportunityDetailPage({
       )}
 
       {/* Deterministic Eligibility Assessment Section */}
-      <section className="space-y-4">
+      <section id="eligibility" className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
-            <h2 className="text-lg font-bold tracking-tight text-foreground font-mono uppercase text-xs">
-              Deterministic Eligibility Assessment
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg font-bold tracking-tight text-foreground font-mono uppercase text-xs">
+                Deterministic Eligibility Assessment
+              </h2>
+              <Link
+                href="/profile"
+                className="text-[11px] text-emerald-600 dark:text-emerald-400 hover:underline"
+              >
+                (Edit Profile)
+              </Link>
+            </div>
             <p className="text-xs text-muted-foreground">
               Audit your competitor profile against verified organizer requirements with zero non-deterministic guessing.
             </p>
@@ -583,12 +623,20 @@ export default function OpportunityDetailPage({
       </section>
 
       {/* Explainable Opportunity Matching Engine Section */}
-      <section className="space-y-4">
+      <section id="matching" className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
-            <h2 className="text-lg font-bold tracking-tight text-foreground font-mono uppercase text-xs">
-              Explainable Opportunity Compatibility Fit
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg font-bold tracking-tight text-foreground font-mono uppercase text-xs">
+                Explainable Opportunity Compatibility Fit
+              </h2>
+              <Link
+                href="/profile"
+                className="text-[11px] text-emerald-600 dark:text-emerald-400 hover:underline"
+              >
+                (Update Skills/Hours)
+              </Link>
+            </div>
             <p className="text-xs text-muted-foreground">
               Deterministic compatibility evaluation across verified skills, technology stack, experience level, and available time.
             </p>
@@ -812,7 +860,7 @@ export default function OpportunityDetailPage({
       </section>
 
       {/* Evidence-Grounded Strategy Intelligence Section (Prompt 08) */}
-      <section className="space-y-4">
+      <section id="strategy" className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <h2 className="text-lg font-bold tracking-tight text-foreground font-mono uppercase text-xs">
@@ -1404,7 +1452,7 @@ export default function OpportunityDetailPage({
       </section>
 
       {/* Verified Requirement Evidence Section */}
-      <section className="space-y-4">
+      <section id="evidence" className="space-y-4">
         <div className="space-y-1">
           <h2 className="text-lg font-bold tracking-tight text-foreground font-mono uppercase text-xs">
             Verified Requirement Evidence
