@@ -905,4 +905,59 @@ Executed against live PostgreSQL 16 engine (`docker exec pg_audit_08 psql -U pos
 - `ASSERTION 14 PASSED: Backend admin context can read all strategy runs`
 - `=== ALL 14 STRATEGY SECURITY & RLS ASSERTIONS PASSED ===`
 
+### 7.7 Execution Workspace Schema & RLS Architecture (Prompt 10)
+
+Added via forward-only migration `apps/api/migrations/20261129000002_execution_workspace_schema.sql`:
+
+#### 1. Schema Tables
+- **`public.execution_plans`**:
+  - `id UUID PRIMARY KEY DEFAULT gen_random_uuid()`
+  - `user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE`
+  - `opportunity_id UUID NOT NULL REFERENCES public.opportunities(id) ON DELETE CASCADE`
+  - `strategy_run_id UUID REFERENCES public.strategy_runs(id) ON DELETE SET NULL`
+  - `selected_concept_id TEXT`
+  - `title TEXT NOT NULL CHECK (char_length(trim(title)) >= 1 AND char_length(title) <= 200)`
+  - `description TEXT`
+  - `status TEXT NOT NULL DEFAULT 'NOT_STARTED' CHECK (status IN ('NOT_STARTED', 'IN_PROGRESS', 'BLOCKED', 'COMPLETED', 'ARCHIVED'))`
+  - `start_date DATE`
+  - `target_completion_date DATE`
+  - `created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+  - `updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+  - `CONSTRAINT uq_execution_plans_user_opp UNIQUE (user_id, opportunity_id)`
+
+- **`public.execution_milestones`**:
+  - `id UUID PRIMARY KEY DEFAULT gen_random_uuid()`
+  - `execution_plan_id UUID NOT NULL REFERENCES public.execution_plans(id) ON DELETE CASCADE`
+  - `title TEXT NOT NULL CHECK (char_length(trim(title)) >= 1 AND char_length(title) <= 200)`
+  - `description TEXT`
+  - `sequence_order INT NOT NULL DEFAULT 1 CHECK (sequence_order >= 0)`
+  - `status TEXT NOT NULL DEFAULT 'NOT_STARTED' CHECK (status IN ('NOT_STARTED', 'IN_PROGRESS', 'BLOCKED', 'COMPLETED'))`
+  - `target_date DATE`
+  - `completed_at TIMESTAMPTZ`
+  - `created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+  - `updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+
+- **`public.execution_tasks`**:
+  - `id UUID PRIMARY KEY DEFAULT gen_random_uuid()`
+  - `execution_plan_id UUID NOT NULL REFERENCES public.execution_plans(id) ON DELETE CASCADE`
+  - `milestone_id UUID REFERENCES public.execution_milestones(id) ON DELETE SET NULL`
+  - `title TEXT NOT NULL CHECK (char_length(trim(title)) >= 1 AND char_length(title) <= 250)`
+  - `description TEXT`
+  - `sequence_order INT NOT NULL DEFAULT 1 CHECK (sequence_order >= 0)`
+  - `status TEXT NOT NULL DEFAULT 'TODO' CHECK (status IN ('TODO', 'IN_PROGRESS', 'BLOCKED', 'COMPLETED'))`
+  - `priority TEXT NOT NULL DEFAULT 'MEDIUM' CHECK (priority IN ('LOW', 'MEDIUM', 'HIGH'))`
+  - `target_date DATE`
+  - `notes TEXT`
+  - `reference_url TEXT CHECK (reference_url IS NULL OR reference_url ~* '^https?://')`
+  - `completed_at TIMESTAMPTZ`
+  - `created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+  - `updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`
+
+#### 2. RLS Multi-Tenant Policies
+- **`execution_plans`**: Enforces `user_id = public.current_user_id()` with backend identity scoping and `public.is_admin_transaction()` bypass.
+- **`execution_milestones`**: Scoped via parent plan ownership: `EXISTS (SELECT 1 FROM public.execution_plans p WHERE p.id = execution_milestones.execution_plan_id AND p.user_id = public.current_user_id())`.
+- **`execution_tasks`**: Scoped via parent plan ownership: `EXISTS (SELECT 1 FROM public.execution_plans p WHERE p.id = execution_tasks.execution_plan_id AND p.user_id = public.current_user_id())`.
+- Tested in `apps/api/tests/execution_security_verify.sql` with 14 assertions covering check constraints, cascades, and cross-tenant isolation.
+
+
 

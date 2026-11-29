@@ -165,3 +165,20 @@ HackForge AI connects all core backend engines through a unified, responsive cli
 6. **Evidence-Grounded Strategy Intelligence (`/opportunities/[id]#strategy`)**: Actionable project concepts, differentiation, architecture, MVP scope, roadmap milestones, risk register, and requirement coverage matrix.
 7. **Saved Shortlist (`/saved`)**: Priority bookmarking (`HIGH`, `MEDIUM`, `LOW`), custom competitor notes, and direct jump to evaluation.
 8. **Navigation Shell (`Navbar.tsx` & `layout.tsx`)**: Responsive header with active link states, mobile drawer menu, and persistent workflow orientation.
+
+---
+
+## 6. Execution Workspace (Prompt 10)
+
+### 6.1 Purpose & Workflow
+The Execution Workspace converts generated strategy roadmaps into a persistent, user-specific project execution plan:
+$$\text{Opportunity} \longrightarrow \text{Strategy} \longrightarrow \text{Execution Plan} \longrightarrow \text{Milestones} \longrightarrow \text{Tasks} \longrightarrow \text{Completion}$$
+
+### 6.2 Key Capabilities & Invariants
+- **Plan Initialization**: Created via `POST /api/v1/opportunities/:id/execution-plans` with optional seeding from an active strategy run.
+- **Milestone & Task Hierarchy**: Structured project phases (`ExecutionMilestone`) containing actionable tasks (`ExecutionTask`) with priorities (`LOW`, `MEDIUM`, `HIGH`) and statuses (`TODO`, `IN_PROGRESS`, `BLOCKED`, `COMPLETED`).
+- **Deterministic Progress Tracking**: Progress metrics are calculated by the backend from persisted task and milestone records.
+  - An empty plan ($0$ tasks) strictly reports $0.0\%$ completion (never $100\%$).
+  - Percentages are computed as $\text{round}((\text{completed} / \text{total}) \times 100, 1)$.
+- **Compliance Separation Invariant**: The UI and domain models maintain an explicit distinction between competitor sprint progress and verified organizer compliance. Completing a task does NOT automatically guarantee compliance with competition rules.
+- **Advisory Warnings**: Execution plans generated without an active strategy run or for opportunities with provisional/ineligible status carry explicit non-actionable or provisional warnings.

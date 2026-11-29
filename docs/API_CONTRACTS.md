@@ -773,5 +773,100 @@ Protected endpoints require a valid Supabase JWT in the `Authorization: Bearer <
 - **Response `200 OK`:** OpportunityStrategy object.
 - **Response `404 Not Found`:** Strategy run not found or access denied.
 
-- **Response `200 OK`:** Array of `OpportunityMatchScore` objects.
+---
+
+### 2.10 Execution Workspace Endpoints (Prompt 10)
+
+#### `POST /api/v1/opportunities/{id}/execution-plans`
+- **Auth:** Authenticated User (Bearer JWT)
+- **Description:** Creates or initializes an execution plan for the opportunity. Optionally seeds milestones and tasks from an existing strategy run.
+- **Request Body:**
+```json
+{
+  "selected_concept_id": "concept-1",
+  "title": "Custom Project Plan",
+  "description": "Sprint plan for upcoming submission",
+  "start_date": "2026-12-01",
+  "target_completion_date": "2026-12-15",
+  "initialize_from_strategy": true
+}
+```
+- **Response `201 Created`:** Complete `ExecutionPlanDetail` with plan, grouped milestones, tasks, and deterministic progress.
+
+#### `GET /api/v1/opportunities/{id}/execution-plan`
+- **Auth:** Authenticated User
+- **Description:** Retrieves the active execution plan detail for the given opportunity.
+- **Response `200 OK`:** `ExecutionPlanDetail`.
+- **Response `404 Not Found`:** No plan initialized yet.
+
+#### `GET /api/v1/me/execution-plans`
+- **Auth:** Authenticated User
+- **Description:** Lists all execution plans belonging to the authenticated user.
+- **Response `200 OK`:** Array of `ExecutionPlan` objects.
+
+#### `GET /api/v1/execution-plans/{id}`
+- **Auth:** Authenticated User
+- **Description:** Retrieves the complete execution plan detail by plan UUID.
+- **Response `200 OK`:** `ExecutionPlanDetail`.
+
+#### `PATCH /api/v1/execution-plans/{id}`
+- **Auth:** Authenticated User
+- **Description:** Partially updates plan status, title, dates, or concept.
+- **Request Body:** `UpdateExecutionPlanRequest` (e.g. `{"status": "IN_PROGRESS"}`).
+- **Response `200 OK`:** Updated `ExecutionPlan`.
+
+#### `DELETE /api/v1/execution-plans/{id}`
+- **Auth:** Authenticated User
+- **Description:** Deletes the plan and cascades to all child milestones and tasks.
+- **Response `204 No Content`:** Successfully deleted.
+
+#### `POST /api/v1/execution-plans/{id}/milestones`
+- **Auth:** Authenticated User
+- **Description:** Adds a new milestone to the plan.
+- **Response `201 Created`:** Created `ExecutionMilestone`.
+
+#### `PATCH /api/v1/execution-milestones/{id}`
+- **Auth:** Authenticated User
+- **Description:** Partially updates milestone status, title, target date, or sequence order.
+- **Response `200 OK`:** Updated `ExecutionMilestone`.
+
+#### `DELETE /api/v1/execution-milestones/{id}`
+- **Auth:** Authenticated User
+- **Description:** Deletes the milestone.
+- **Response `204 No Content`:** Successfully deleted.
+
+#### `POST /api/v1/execution-plans/{id}/tasks`
+- **Auth:** Authenticated User
+- **Description:** Creates an actionable task or checklist item in the plan.
+- **Response `201 Created`:** Created `ExecutionTask`.
+
+#### `PATCH /api/v1/execution-tasks/{id}`
+- **Auth:** Authenticated User
+- **Description:** Updates task status (`TODO`, `IN_PROGRESS`, `BLOCKED`, `COMPLETED`), priority, notes, or reference URL.
+- **Response `200 OK`:** Updated `ExecutionTask`.
+
+#### `DELETE /api/v1/execution-tasks/{id}`
+- **Auth:** Authenticated User
+- **Description:** Deletes the task.
+- **Response `204 No Content`:** Successfully deleted.
+
+#### `GET /api/v1/execution-plans/{id}/progress`
+- **Auth:** Authenticated User
+- **Description:** Returns deterministic progress calculations.
+- **Response `200 OK`:**
+```json
+{
+  "plan_id": "p1111111-1111-4111-8111-111111111111",
+  "total_tasks": 12,
+  "completed_tasks": 4,
+  "in_progress_tasks": 2,
+  "blocked_tasks": 0,
+  "todo_tasks": 6,
+  "completion_percentage": 33.3,
+  "total_milestones": 3,
+  "completed_milestones": 1,
+  "milestone_completion_percentage": 33.3,
+  "is_empty_plan": false
+}
+```
 

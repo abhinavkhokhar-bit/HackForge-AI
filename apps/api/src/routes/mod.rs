@@ -1,6 +1,7 @@
 //! API route definitions and router construction.
 
 pub mod admin_opportunities;
+pub mod execution;
 pub mod health;
 pub mod me;
 pub mod opportunities;
@@ -9,7 +10,7 @@ pub mod saved_opportunities;
 use crate::auth::{require_auth, AuthService};
 use crate::config::AppConfig;
 use axum::http::{header, Method};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, patch, post};
 use axum::Router;
 use sqlx::PgPool;
 use std::sync::Arc;
@@ -102,6 +103,46 @@ pub fn create_router(
             )
             .route("/api/v1/strategies/:id", get(opportunities::get_strategy_by_id))
             .route("/api/v1/matches", get(opportunities::list_user_matches))
+            .route(
+                "/api/v1/opportunities/:id/execution-plans",
+                post(execution::create_or_initialize_plan),
+            )
+            .route(
+                "/api/v1/opportunities/:id/execution-plan",
+                get(execution::get_opportunity_plan),
+            )
+            .route(
+                "/api/v1/me/execution-plans",
+                get(execution::list_user_plans),
+            )
+            .route(
+                "/api/v1/execution-plans/:id",
+                get(execution::get_plan_by_id)
+                    .patch(execution::update_plan)
+                    .delete(execution::delete_plan),
+            )
+            .route(
+                "/api/v1/execution-plans/:id/milestones",
+                post(execution::create_milestone),
+            )
+            .route(
+                "/api/v1/execution-milestones/:id",
+                patch(execution::update_milestone)
+                    .delete(execution::delete_milestone),
+            )
+            .route(
+                "/api/v1/execution-plans/:id/tasks",
+                post(execution::create_task),
+            )
+            .route(
+                "/api/v1/execution-tasks/:id",
+                patch(execution::update_task)
+                    .delete(execution::delete_task),
+            )
+            .route(
+                "/api/v1/execution-plans/:id/progress",
+                get(execution::get_plan_progress),
+            )
             .with_state(pg_pool.clone())
             .layer(axum::middleware::from_fn_with_state(
                 auth_service.clone(),

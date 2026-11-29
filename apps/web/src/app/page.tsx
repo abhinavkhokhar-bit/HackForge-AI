@@ -105,7 +105,7 @@ export default function HomePage() {
           <span className="text-xs text-muted-foreground">End-to-End Execution Pipeline</span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
           {[
             {
               step: "01",
@@ -147,6 +147,14 @@ export default function HomePage() {
               desc: "Concept ideation, architecture, roadmap, and risk register.",
               href: "/opportunities",
               status: "GENERATIVE",
+              statusClass: "bg-emerald-500/10 text-emerald-600 border-emerald-500/20",
+            },
+            {
+              step: "06",
+              title: "Execution Workspace",
+              desc: "Milestones, task checklist, and progress tracking.",
+              href: "/opportunities",
+              status: "ACTIVE",
               statusClass: "bg-emerald-500/10 text-emerald-600 border-emerald-500/20",
             },
           ].map((item) => (

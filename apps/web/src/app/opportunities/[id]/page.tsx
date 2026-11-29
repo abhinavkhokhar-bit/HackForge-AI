@@ -16,6 +16,9 @@ import {
   fetchOpportunityStrategy,
   generateOpportunityStrategy,
   OpportunityStrategy,
+  createOrInitializeExecutionPlan,
+  fetchOpportunityExecutionPlan,
+  ExecutionPlanDetail,
 } from "../../../lib/api";
 
 export default function OpportunityDetailPage({
@@ -39,6 +42,8 @@ export default function OpportunityDetailPage({
   const [isGeneratingStrategy, setIsGeneratingStrategy] = useState<boolean>(false);
   const [strategyError, setStrategyError] = useState<string | null>(null);
   const [activeConceptId, setActiveConceptId] = useState<string>("concept-1");
+  const [executionPlan, setExecutionPlan] = useState<ExecutionPlanDetail | null>(null);
+  const [isCreatingPlan, setIsCreatingPlan] = useState<boolean>(false);
   const [, startTransition] = useTransition();
 
   useEffect(() => {
@@ -78,6 +83,15 @@ export default function OpportunityDetailPage({
             })
             .catch(() => {
               // Unauthenticated or not yet generated; silent fallback
+            });
+
+          // Attempt to load existing execution plan
+          fetchOpportunityExecutionPlan(data.id)
+            .then((existingPlan) => {
+              if (isMounted && existingPlan) setExecutionPlan(existingPlan);
+            })
+            .catch(() => {
+              // Unauthenticated or not yet created; silent fallback
             });
         }
       })
@@ -146,6 +160,24 @@ export default function OpportunityDetailPage({
       setStrategyError(msg);
     } finally {
       setIsGeneratingStrategy(false);
+    }
+  };
+
+  const handleCreateExecutionPlan = async () => {
+    if (!detail) return;
+    setIsCreatingPlan(true);
+    try {
+      const planDetail = await createOrInitializeExecutionPlan(detail.id, {
+        selected_concept_id: activeConceptId,
+        initialize_from_strategy: true,
+      });
+      setExecutionPlan(planDetail);
+      window.location.href = `/execution-plans/${planDetail.plan.id}`;
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to initialize execution plan";
+      alert(msg);
+    } finally {
+      setIsCreatingPlan(false);
     }
   };
 
@@ -260,6 +292,12 @@ export default function OpportunityDetailPage({
             className="px-2.5 py-1 rounded-md border border-border bg-card/60 hover:bg-muted text-muted-foreground hover:text-foreground transition-colors shrink-0"
           >
             Strategy
+          </a>
+          <a
+            href="#execution"
+            className="px-2.5 py-1 rounded-md border border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 font-medium transition-colors shrink-0"
+          >
+            Execution Plan {executionPlan ? `(${executionPlan.progress.completion_percentage}%)` : ""}
           </a>
           <a
             href="#evidence"
@@ -1447,6 +1485,120 @@ export default function OpportunityDetailPage({
             <p className="text-[11px] text-muted-foreground max-w-md mx-auto">
               Click &ldquo;Generate Project Strategy&rdquo; above to transform verified organizer requirements into an evidence-backed implementation plan with architecture, MVP scope, and milestone pacing.
             </p>
+          </div>
+        )}
+      </section>
+
+      {/* Execution Workspace Bridge Section (Prompt 10) */}
+      <section id="execution" className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="text-lg font-bold tracking-tight text-foreground font-mono uppercase text-xs">
+              Project Execution Workspace
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Turn your selected project strategy concept into persistent milestones, actionable tasks, and tracked progress.
+            </p>
+          </div>
+
+          {executionPlan ? (
+            <Link
+              href={`/execution-plans/${executionPlan.plan.id}`}
+              className="px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition-colors shadow-xs flex items-center gap-1.5 self-start sm:self-auto"
+            >
+              <span>Open Execution Workspace</span>
+              <span>&rarr;</span>
+            </Link>
+          ) : (
+            <button
+              onClick={handleCreateExecutionPlan}
+              disabled={isCreatingPlan}
+              className="px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors shadow-xs flex items-center justify-center gap-2 self-start sm:self-auto"
+            >
+              {isCreatingPlan ? (
+                <>
+                  <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+                  <span>Scaffolding Workspace...</span>
+                </>
+              ) : (
+                <>
+                  <span>Create Execution Plan</span>
+                  <span>&rarr;</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
+
+        {executionPlan ? (
+          <div className="p-6 rounded-2xl border border-border bg-card shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold">
+                  Active Execution Plan
+                </span>
+                <h3 className="text-base font-bold text-foreground mt-1">
+                  {executionPlan.plan.title}
+                </h3>
+              </div>
+              <div className="text-left sm:text-right">
+                <span className="text-xs text-muted-foreground">Task Completion</span>
+                <p className="text-lg font-bold text-emerald-600 dark:text-emerald-400">
+                  {executionPlan.progress.completion_percentage}%
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs pt-2 border-t border-border/70">
+              <div>
+                <span className="text-[10px] font-mono text-muted-foreground uppercase">
+                  Total Tasks
+                </span>
+                <p className="font-semibold text-foreground text-sm">
+                  {executionPlan.progress.total_tasks}
+                </p>
+              </div>
+              <div>
+                <span className="text-[10px] font-mono text-muted-foreground uppercase">
+                  Completed
+                </span>
+                <p className="font-semibold text-emerald-600 dark:text-emerald-400 text-sm">
+                  {executionPlan.progress.completed_tasks}
+                </p>
+              </div>
+              <div>
+                <span className="text-[10px] font-mono text-muted-foreground uppercase">
+                  Milestones
+                </span>
+                <p className="font-semibold text-foreground text-sm">
+                  {executionPlan.progress.completed_milestones} / {executionPlan.progress.total_milestones}
+                </p>
+              </div>
+              <div>
+                <span className="text-[10px] font-mono text-muted-foreground uppercase">
+                  Plan Status
+                </span>
+                <p className="font-semibold text-foreground text-sm capitalize">
+                  {executionPlan.plan.status.toLowerCase().replace("_", " ")}
+                </p>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="p-6 rounded-xl border border-dashed border-border bg-muted/20 text-center space-y-3">
+            <p className="text-xs font-semibold text-foreground">
+              No Execution Plan Created Yet
+            </p>
+            <p className="text-[11px] text-muted-foreground max-w-md mx-auto">
+              Initialize a dedicated execution plan seeded with milestones and tasks from the active strategy roadmap. You can edit, reorder, add custom tasks, and track sprint completion.
+            </p>
+            <button
+              onClick={handleCreateExecutionPlan}
+              disabled={isCreatingPlan}
+              className="inline-flex items-center text-xs font-semibold px-4 py-2 rounded-md bg-emerald-600 text-white hover:bg-emerald-700 transition-colors shadow-xs"
+            >
+              {isCreatingPlan ? "Scaffolding..." : "Initialize Execution Workspace Now"}
+            </button>
           </div>
         )}
       </section>

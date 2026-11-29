@@ -4,6 +4,7 @@
 //! for PostgreSQL with Row-Level Security (RLS) enforcement.
 
 pub mod eligibility_repo;
+pub mod execution_repo;
 pub mod matching_repo;
 pub mod opportunity_repo;
 pub mod profile_repo;

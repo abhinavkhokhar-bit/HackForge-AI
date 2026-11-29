@@ -6,6 +6,7 @@
 
 pub mod auth;
 pub mod eligibility;
+pub mod execution;
 pub mod matching;
 pub mod opportunity;
 pub mod profile;
@@ -17,6 +18,13 @@ pub use eligibility::{
     evaluate_rule_with_policy, AssessmentStatus, EligibilityAssessment, EligibilityRule,
     EvidenceEvaluationStatus, EvidencePolicy, PrivacyProfileSnapshot, RequirementFinding,
     RequirementOutcome, RuleCategory, RuleEvidenceFinding, RuleOperator,
+};
+pub use execution::{
+    calculate_execution_progress, seed_milestones_and_tasks_from_strategy,
+    CreateExecutionPlanRequest, CreateMilestoneRequest, CreateTaskRequest, ExecutionMilestone,
+    ExecutionMilestoneWithTasks, ExecutionPlan, ExecutionPlanDetail, ExecutionProgress,
+    ExecutionTask, MilestoneStatus, PlanStatus, TaskPriority, TaskStatus,
+    UpdateExecutionPlanRequest, UpdateMilestoneRequest, UpdateTaskRequest,
 };
 pub use matching::{
     evaluate_available_time_fit, evaluate_context_fit, evaluate_experience_level_fit,

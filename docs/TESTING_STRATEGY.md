@@ -272,3 +272,30 @@ The integrated web application was verified across the following gates:
 4. **Responsive Layouts & Accessibility:**
    - Responsive mobile navigation drawer tested on small viewports with accessible aria attributes.
    - Jump anchor navigation tested across desktop and mobile screens.
+
+---
+
+## 8. Execution Workspace Verification Gates (Prompt 10)
+
+### 8.1 Authored vs Executed Tests
+1. **Rust Domain Unit Tests (`crates/domain/src/execution.rs`):**
+   - Authored test cases:
+     - `test_empty_plan_reports_zero_progress`: Verifies $0$-task plans report $0.0\%$ (never $100\%$).
+     - `test_progress_calculation_with_tasks`: Validates breakdown across completed, in-progress, todo, and blocked tasks.
+     - `test_reference_url_validation`: Rejects non-HTTP/HTTPS URLs (e.g. `javascript:`, `ftp://`).
+     - `test_date_range_validation`: Enforces target completion date $\ge$ start date.
+   - *Host Limitation Report:* Cargo compilation on this Windows host was blocked by Windows Smart App Control policy (`could not execute process ... An Application Control policy has blocked this file. (os error 4551)` during `proc-macro2 v1.0.107` build script). In accordance with safety rules, SAC was neither bypassed nor disabled; these tests are authored and preserved in source.
+
+2. **PostgreSQL 16 Security & Isolation Suite (`apps/api/tests/execution_security_verify.sql`):**
+   - Authored 14 comprehensive PL/pgSQL verification assertions covering:
+     - Plan, milestone, and task status and priority check constraints.
+     - Sequence order and reference URL pattern constraints.
+     - Unique constraint on `(user_id, opportunity_id)`.
+     - Foreign key cascades on plan deletion.
+     - Row Level Security (RLS) cross-tenant isolation: User A cannot read, modify, or insert under User B's plan, milestones, or tasks.
+     - Admin transaction identity bypass.
+
+3. **Frontend Static Analysis & Compilation Gates (`apps/web`):**
+   - **TypeScript Diagnostics (`npm run typecheck`):** Executed with exit code `0` (zero diagnostics).
+   - **ESLint Analysis (`npm run lint`):** Executed with exit code `0` (zero errors, zero warnings).
+   - **Production Route Compilation (`npm run build`):** Executed with exit code `0`. Verified dynamic route `/execution-plans/[id]` along with static routes (`/`, `/opportunities`, `/profile`, `/saved`).

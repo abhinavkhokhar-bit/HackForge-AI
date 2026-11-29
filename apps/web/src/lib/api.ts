@@ -935,3 +935,414 @@ export async function fetchStrategyById(
 
   return handleResponse<OpportunityStrategy>(res);
 }
+
+// -----------------------------------------------------------------------------
+// Execution Workspace Models & API Client (Prompt 10)
+// -----------------------------------------------------------------------------
+
+export type PlanStatus =
+  | "NOT_STARTED"
+  | "IN_PROGRESS"
+  | "BLOCKED"
+  | "COMPLETED"
+  | "ARCHIVED";
+
+export type MilestoneStatus =
+  | "NOT_STARTED"
+  | "IN_PROGRESS"
+  | "BLOCKED"
+  | "COMPLETED";
+
+export type TaskStatus =
+  | "TODO"
+  | "IN_PROGRESS"
+  | "BLOCKED"
+  | "COMPLETED";
+
+export type TaskPriority = "LOW" | "MEDIUM" | "HIGH";
+
+export interface ExecutionPlan {
+  id: string;
+  user_id: string;
+  opportunity_id: string;
+  strategy_run_id?: string | null;
+  selected_concept_id?: string | null;
+  title: string;
+  description?: string | null;
+  status: PlanStatus;
+  start_date?: string | null;
+  target_completion_date?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExecutionMilestone {
+  id: string;
+  execution_plan_id: string;
+  title: string;
+  description?: string | null;
+  sequence_order: number;
+  status: MilestoneStatus;
+  target_date?: string | null;
+  completed_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExecutionTask {
+  id: string;
+  execution_plan_id: string;
+  milestone_id?: string | null;
+  title: string;
+  description?: string | null;
+  sequence_order: number;
+  status: TaskStatus;
+  priority: TaskPriority;
+  target_date?: string | null;
+  notes?: string | null;
+  reference_url?: string | null;
+  completed_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExecutionMilestoneWithTasks {
+  milestone: ExecutionMilestone;
+  tasks: ExecutionTask[];
+}
+
+export interface ExecutionProgress {
+  plan_id: string;
+  total_tasks: number;
+  completed_tasks: number;
+  in_progress_tasks: number;
+  blocked_tasks: number;
+  todo_tasks: number;
+  completion_percentage: number;
+  total_milestones: number;
+  completed_milestones: number;
+  milestone_completion_percentage: number;
+  is_empty_plan: boolean;
+}
+
+export interface ExecutionPlanDetail {
+  plan: ExecutionPlan;
+  milestones: ExecutionMilestoneWithTasks[];
+  unassigned_tasks: ExecutionTask[];
+  progress: ExecutionProgress;
+  opportunity_title?: string | null;
+  advisory_warnings: string[];
+}
+
+export interface CreateExecutionPlanRequest {
+  selected_concept_id?: string | null;
+  title?: string | null;
+  description?: string | null;
+  start_date?: string | null;
+  target_completion_date?: string | null;
+  initialize_from_strategy?: boolean;
+}
+
+export interface UpdateExecutionPlanRequest {
+  title?: string;
+  description?: string | null;
+  status?: PlanStatus;
+  start_date?: string | null;
+  target_completion_date?: string | null;
+  selected_concept_id?: string | null;
+}
+
+export interface CreateMilestoneRequest {
+  title: string;
+  description?: string | null;
+  sequence_order?: number;
+  target_date?: string | null;
+}
+
+export interface UpdateMilestoneRequest {
+  title?: string;
+  description?: string | null;
+  sequence_order?: number;
+  status?: MilestoneStatus;
+  target_date?: string | null;
+}
+
+export interface CreateTaskRequest {
+  milestone_id?: string | null;
+  title: string;
+  description?: string | null;
+  sequence_order?: number;
+  priority?: TaskPriority;
+  target_date?: string | null;
+  notes?: string | null;
+  reference_url?: string | null;
+}
+
+export interface UpdateTaskRequest {
+  milestone_id?: string | null;
+  title?: string;
+  description?: string | null;
+  sequence_order?: number;
+  status?: TaskStatus;
+  priority?: TaskPriority;
+  target_date?: string | null;
+  notes?: string | null;
+  reference_url?: string | null;
+}
+
+/**
+ * Creates or initializes an execution plan from an opportunity and its strategy.
+ */
+export async function createOrInitializeExecutionPlan(
+  oppIdOrSlug: string,
+  payload: CreateExecutionPlanRequest,
+  token?: string | null
+): Promise<ExecutionPlanDetail> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/opportunities/${encodeURIComponent(oppIdOrSlug)}/execution-plans`;
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers: buildHeaders(token),
+    body: JSON.stringify(payload),
+  });
+
+  return handleResponse<ExecutionPlanDetail>(res);
+}
+
+/**
+ * Retrieves the execution plan detail for a specific opportunity.
+ */
+export async function fetchOpportunityExecutionPlan(
+  oppIdOrSlug: string,
+  token?: string | null
+): Promise<ExecutionPlanDetail | null> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/opportunities/${encodeURIComponent(oppIdOrSlug)}/execution-plan`;
+
+  const res = await fetch(url, {
+    method: "GET",
+    headers: buildHeaders(token),
+    cache: "no-store",
+  });
+
+  if (res.status === 404) {
+    return null;
+  }
+
+  return handleResponse<ExecutionPlanDetail>(res);
+}
+
+/**
+ * Fetches an execution plan detail by its UUID.
+ */
+export async function fetchExecutionPlanById(
+  planId: string,
+  token?: string | null
+): Promise<ExecutionPlanDetail | null> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/execution-plans/${encodeURIComponent(planId)}`;
+
+  const res = await fetch(url, {
+    method: "GET",
+    headers: buildHeaders(token),
+    cache: "no-store",
+  });
+
+  if (res.status === 404) {
+    return null;
+  }
+
+  return handleResponse<ExecutionPlanDetail>(res);
+}
+
+/**
+ * Fetches all execution plans for the current authenticated user.
+ */
+export async function fetchUserExecutionPlans(
+  token?: string | null
+): Promise<ExecutionPlan[]> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/me/execution-plans`;
+
+  const res = await fetch(url, {
+    method: "GET",
+    headers: buildHeaders(token),
+    cache: "no-store",
+  });
+
+  return handleResponse<ExecutionPlan[]>(res);
+}
+
+/**
+ * Updates an execution plan's properties.
+ */
+export async function updateExecutionPlan(
+  planId: string,
+  payload: UpdateExecutionPlanRequest,
+  token?: string | null
+): Promise<ExecutionPlan> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/execution-plans/${encodeURIComponent(planId)}`;
+
+  const res = await fetch(url, {
+    method: "PATCH",
+    headers: buildHeaders(token),
+    body: JSON.stringify(payload),
+  });
+
+  return handleResponse<ExecutionPlan>(res);
+}
+
+/**
+ * Deletes an execution plan.
+ */
+export async function deleteExecutionPlan(
+  planId: string,
+  token?: string | null
+): Promise<void> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/execution-plans/${encodeURIComponent(planId)}`;
+
+  const res = await fetch(url, {
+    method: "DELETE",
+    headers: buildHeaders(token),
+  });
+
+  return handleResponse<void>(res);
+}
+
+/**
+ * Adds a new milestone to an execution plan.
+ */
+export async function createExecutionMilestone(
+  planId: string,
+  payload: CreateMilestoneRequest,
+  token?: string | null
+): Promise<ExecutionMilestone> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/execution-plans/${encodeURIComponent(planId)}/milestones`;
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers: buildHeaders(token),
+    body: JSON.stringify(payload),
+  });
+
+  return handleResponse<ExecutionMilestone>(res);
+}
+
+/**
+ * Updates an execution milestone.
+ */
+export async function updateExecutionMilestone(
+  milestoneId: string,
+  payload: UpdateMilestoneRequest,
+  token?: string | null
+): Promise<ExecutionMilestone> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/execution-milestones/${encodeURIComponent(milestoneId)}`;
+
+  const res = await fetch(url, {
+    method: "PATCH",
+    headers: buildHeaders(token),
+    body: JSON.stringify(payload),
+  });
+
+  return handleResponse<ExecutionMilestone>(res);
+}
+
+/**
+ * Deletes an execution milestone.
+ */
+export async function deleteExecutionMilestone(
+  milestoneId: string,
+  token?: string | null
+): Promise<void> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/execution-milestones/${encodeURIComponent(milestoneId)}`;
+
+  const res = await fetch(url, {
+    method: "DELETE",
+    headers: buildHeaders(token),
+  });
+
+  return handleResponse<void>(res);
+}
+
+/**
+ * Adds a new task to an execution plan.
+ */
+export async function createExecutionTask(
+  planId: string,
+  payload: CreateTaskRequest,
+  token?: string | null
+): Promise<ExecutionTask> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/execution-plans/${encodeURIComponent(planId)}/tasks`;
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers: buildHeaders(token),
+    body: JSON.stringify(payload),
+  });
+
+  return handleResponse<ExecutionTask>(res);
+}
+
+/**
+ * Updates an execution task (status, priority, notes, reference URL, etc.).
+ */
+export async function updateExecutionTask(
+  taskId: string,
+  payload: UpdateTaskRequest,
+  token?: string | null
+): Promise<ExecutionTask> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/execution-tasks/${encodeURIComponent(taskId)}`;
+
+  const res = await fetch(url, {
+    method: "PATCH",
+    headers: buildHeaders(token),
+    body: JSON.stringify(payload),
+  });
+
+  return handleResponse<ExecutionTask>(res);
+}
+
+/**
+ * Deletes an execution task.
+ */
+export async function deleteExecutionTask(
+  taskId: string,
+  token?: string | null
+): Promise<void> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/execution-tasks/${encodeURIComponent(taskId)}`;
+
+  const res = await fetch(url, {
+    method: "DELETE",
+    headers: buildHeaders(token),
+  });
+
+  return handleResponse<void>(res);
+}
+
+/**
+ * Retrieves deterministic progress metrics for an execution plan.
+ */
+export async function fetchExecutionProgress(
+  planId: string,
+  token?: string | null
+): Promise<ExecutionProgress> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/execution-plans/${encodeURIComponent(planId)}/progress`;
+
+  const res = await fetch(url, {
+    method: "GET",
+    headers: buildHeaders(token),
+    cache: "no-store",
+  });
+
+  return handleResponse<ExecutionProgress>(res);
+}
