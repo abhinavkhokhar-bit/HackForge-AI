@@ -201,6 +201,14 @@ fn test_property_insufficient_data_coverage_is_not_actionable() {
 | **Next.js Interactive Fit Score UI** | `apps/web/src/app/opportunities/[id]/page.tsx` | `tsc --noEmit`, `next build` | Interactive "Calculate Opportunity Fit" workflow, 100-point score badge, confidence & data coverage indicators, eligibility warning banner for non-eligible candidates, 5-factor progress bar breakdown cards, missing skills/stack chips, and actionable improvement recommendations | **TESTED: PASS** | Build passed, static/dynamic routes generated (5/5), exit code 0 |
 
 
+### 4.6 Strategy Intelligence Verification Matrix (Prompt 08)
+
+| Verification Target | Test Artifact | Test Runner / Env | Coverage Scope | Status | Evidence |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **PostgreSQL 16 Strategy Runs Schema & Multi-Tenant RLS** | `apps/api/tests/strategy_security_verify.sql` | Docker `postgres:16-alpine` (`psql`) | `generation_mode` check constraint (`DETERMINISTIC`, `AI_ASSISTED`, `AI_FALLBACK`), `concept_count` check constraint (1-3), `eligibility_context` check constraint (`ELIGIBLE`, `INELIGIBLE`, `NEEDS_VERIFICATION`, `NOT_ASSESSED`), default `is_actionable = FALSE` on unexplicit insert (Migration 20261129000001), unique constraint `(user_id, opportunity_id)` and upsert behavior, User A vs User B read/update/delete isolation, cross-tenant insert rejection, unauthenticated/anon read & insert rejection, table permission denial, backend transaction identity enforcement, and admin context bypass | **TESTED: PASS** | 14/14 Assertions Pass; Exit code 0 |
+| **Rust Strategy Domain & Synthesis Unit Tests** | `crates/domain/src/strategy.rs`, `apps/api/tests/strategy_repository_tests.rs` | Rust Unit Tests (`cargo test`) | 6 domain & repository unit tests: eligible user yields actionable strategy, ineligible user never actionable, needs verification requires warning, low matching coverage triggers advisory, deterministic idempotence across repeated runs, and traceability matrix links evidence citations | **IMPLEMENTED** | Code complete; host build script blocked by Windows SAC (`os error 4551`) |
+| **Next.js Strategy Intelligence Cockpit UI** | `apps/web/src/app/opportunities/[id]/page.tsx` | `tsc --noEmit`, `next build` | Interactive "Generate Project Strategy" workflow, mode badge (`DETERMINISTIC`, `AI_ASSISTED`, `AI_FALLBACK`), advisory warnings, Opportunity Understanding breakdown, 3 candidate project concepts with selector tabs and recommended pill, differentiation analysis card, proportional technical architecture, 4-tier MVP scope boundaries, implementation roadmap milestones, risk register with mitigations, demo narrative script, mandatory submission checklist, and 100% requirement-to-feature traceability matrix | **TESTED: PASS** | Build passed, static/dynamic routes generated (5/5), exit code 0 |
+
 ---
 
 ## 5. End-to-End Browser Testing (Playwright)

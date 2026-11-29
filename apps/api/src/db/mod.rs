@@ -7,6 +7,7 @@ pub mod eligibility_repo;
 pub mod matching_repo;
 pub mod opportunity_repo;
 pub mod profile_repo;
+pub mod strategy_repo;
 
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{PgPool, Postgres, Transaction};

@@ -13,6 +13,9 @@ import {
   fetchOpportunityMatch,
   evaluateOpportunityMatch,
   OpportunityMatchScore,
+  fetchOpportunityStrategy,
+  generateOpportunityStrategy,
+  OpportunityStrategy,
 } from "../../../lib/api";
 
 export default function OpportunityDetailPage({
@@ -32,6 +35,10 @@ export default function OpportunityDetailPage({
   const [matchScore, setMatchScore] = useState<OpportunityMatchScore | null>(null);
   const [isEvaluatingMatch, setIsEvaluatingMatch] = useState<boolean>(false);
   const [matchError, setMatchError] = useState<string | null>(null);
+  const [strategy, setStrategy] = useState<OpportunityStrategy | null>(null);
+  const [isGeneratingStrategy, setIsGeneratingStrategy] = useState<boolean>(false);
+  const [strategyError, setStrategyError] = useState<string | null>(null);
+  const [activeConceptId, setActiveConceptId] = useState<string>("concept-1");
   const [, startTransition] = useTransition();
 
   useEffect(() => {
@@ -59,6 +66,18 @@ export default function OpportunityDetailPage({
             })
             .catch(() => {
               // Unauthenticated or not yet calculated; silent fallback
+            });
+
+          // Attempt to load existing project strategy
+          fetchOpportunityStrategy(data.id)
+            .then((existingStrat) => {
+              if (isMounted && existingStrat) {
+                setStrategy(existingStrat);
+                setActiveConceptId(existingStrat.recommended_concept_id || "concept-1");
+              }
+            })
+            .catch(() => {
+              // Unauthenticated or not yet generated; silent fallback
             });
         }
       })
@@ -109,6 +128,24 @@ export default function OpportunityDetailPage({
       setMatchError(msg);
     } finally {
       setIsEvaluatingMatch(false);
+    }
+  };
+
+  const handleGenerateStrategy = async () => {
+    if (!detail) return;
+    setIsGeneratingStrategy(true);
+    setStrategyError(null);
+
+    try {
+      const result = await generateOpportunityStrategy(detail.id);
+      setStrategy(result);
+      setActiveConceptId(result.recommended_concept_id || "concept-1");
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Failed to generate project strategy";
+      setStrategyError(msg);
+    } finally {
+      setIsGeneratingStrategy(false);
     }
   };
 
@@ -769,6 +806,598 @@ export default function OpportunityDetailPage({
             </p>
             <p className="text-[11px] text-muted-foreground max-w-md mx-auto">
               Click &ldquo;Calculate Opportunity Fit&rdquo; above to generate a transparent score breakdown comparing your profile against this event.
+            </p>
+          </div>
+        )}
+      </section>
+
+      {/* Evidence-Grounded Strategy Intelligence Section (Prompt 08) */}
+      <section className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="text-lg font-bold tracking-tight text-foreground font-mono uppercase text-xs">
+              Evidence-Grounded Strategy Intelligence
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Convert verified organizer requirements into an actionable project strategy prioritizing feasibility, differentiation, and compliance.
+            </p>
+          </div>
+
+          <button
+            onClick={handleGenerateStrategy}
+            disabled={isGeneratingStrategy}
+            className="px-4 py-2 text-xs font-semibold rounded-lg bg-foreground text-background hover:opacity-90 disabled:opacity-50 transition-all flex items-center justify-center gap-2 shadow-sm self-start sm:self-auto"
+          >
+            {isGeneratingStrategy ? (
+              <>
+                <span className="w-3 h-3 border-2 border-background border-t-transparent rounded-full animate-spin"></span>
+                <span>Synthesizing Strategy...</span>
+              </>
+            ) : (
+              <>
+                <span>🚀</span>
+                <span>{strategy ? "Re-generate Strategy" : "Generate Project Strategy"}</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {strategyError && (
+          <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-500/5 text-xs text-rose-600 dark:text-rose-400 space-y-1">
+            <p className="font-semibold">Unable to Generate Strategy</p>
+            <p>{strategyError}</p>
+          </div>
+        )}
+
+        {strategy ? (
+          <div className="space-y-6">
+            {/* Strategy Header Banner */}
+            <div className="p-5 rounded-2xl border border-border bg-card/60 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`text-xs font-mono font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider ${
+                        strategy.generation_mode === "AI_ASSISTED"
+                          ? "bg-purple-500/20 text-purple-600 dark:text-purple-400 border border-purple-500/30"
+                          : strategy.generation_mode === "DETERMINISTIC"
+                          ? "bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-500/30"
+                          : "bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30"
+                      }`}
+                    >
+                      Mode: {strategy.generation_mode.replace("_", " ")}
+                    </span>
+                    <span
+                      className={`text-xs font-mono font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider ${
+                        strategy.is_actionable
+                          ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
+                          : "bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30"
+                      }`}
+                    >
+                      {strategy.is_actionable ? "Actionable Plan" : "Provisional / Non-Actionable"}
+                    </span>
+                    {strategy.matching_score !== null && strategy.matching_score !== undefined && (
+                      <span className="text-xs font-mono px-2 py-0.5 rounded-md bg-muted text-foreground font-semibold">
+                        Profile Compatibility: {strategy.matching_score}/100
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-xs text-muted-foreground pt-1 leading-relaxed">
+                    {strategy.generation_notes}
+                  </p>
+                </div>
+
+                <div className="text-right sm:text-right text-[11px] font-mono text-muted-foreground whitespace-nowrap">
+                  <div>Engine v{strategy.algorithm_version}</div>
+                  <div>Generated {formatDate(strategy.calculated_at)}</div>
+                </div>
+              </div>
+
+              {/* Advisory Warnings */}
+              {strategy.advisory_warnings.length > 0 && (
+                <div className="p-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-amber-900 dark:text-amber-200 space-y-1">
+                  <div className="flex items-center gap-2 font-semibold uppercase tracking-wider text-[11px]">
+                    <span>⚠️</span>
+                    <span>Advisory Compliance Notice</span>
+                  </div>
+                  {strategy.advisory_warnings.map((warn, i) => (
+                    <p key={i} className="text-[11px] leading-relaxed pl-5">
+                      {warn}
+                    </p>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 1. Opportunity Understanding */}
+            <div className="p-5 rounded-2xl border border-border bg-card/40 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-mono uppercase tracking-wider font-bold text-foreground">
+                  1. Opportunity Understanding & Requirements
+                </h3>
+                <span className="text-[11px] font-mono text-muted-foreground">
+                  {strategy.opportunity_understanding.extracted_requirements.length} Claims Extracted
+                </span>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-background/80 border border-border space-y-1.5 text-xs">
+                <span className="font-semibold text-foreground text-xs">Core Challenge:</span>
+                <p className="text-muted-foreground leading-relaxed">
+                  {strategy.opportunity_understanding.core_challenge}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div className="p-3.5 rounded-xl bg-background/80 border border-border space-y-2">
+                  <span className="font-semibold text-foreground text-xs">Required Deliverables:</span>
+                  <ul className="space-y-1 text-muted-foreground list-disc pl-4 text-[11px]">
+                    {strategy.opportunity_understanding.deliverables.map((d, i) => (
+                      <li key={i}>{d}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="p-3.5 rounded-xl bg-background/80 border border-border space-y-2">
+                  <span className="font-semibold text-foreground text-xs">Submission Constraints:</span>
+                  <ul className="space-y-1 text-muted-foreground list-disc pl-4 text-[11px]">
+                    {strategy.opportunity_understanding.submission_requirements.map((s, i) => (
+                      <li key={i}>{s}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Candidate Project Concepts & Differentiation */}
+            <div className="p-5 rounded-2xl border border-border bg-card/40 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <h3 className="text-xs font-mono uppercase tracking-wider font-bold text-foreground">
+                    2. Project Concepts & Differentiation Analysis
+                  </h3>
+                  <p className="text-[11px] text-muted-foreground">
+                    Compare up to {strategy.concepts.length} scoped candidate directions tailored to this opportunity.
+                  </p>
+                </div>
+
+                {/* Concept Selector Tabs */}
+                <div className="flex items-center gap-1.5 self-start sm:self-auto">
+                  {strategy.concepts.map((concept) => (
+                    <button
+                      key={concept.id}
+                      onClick={() => setActiveConceptId(concept.id)}
+                      className={`px-3 py-1 text-xs font-mono rounded-lg transition-all flex items-center gap-1.5 ${
+                        activeConceptId === concept.id
+                          ? "bg-foreground text-background font-bold shadow-sm"
+                          : "bg-muted text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      <span>{concept.name.length > 20 ? `${concept.name.slice(0, 20)}...` : concept.name}</span>
+                      {concept.id === strategy.recommended_concept_id && (
+                        <span className="text-[9px] uppercase px-1 py-0.2 rounded bg-emerald-500 text-white font-bold">
+                          REC
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Active Concept Details */}
+              {(() => {
+                const currentConcept =
+                  strategy.concepts.find((c) => c.id === activeConceptId) || strategy.concepts[0];
+                const currentDiff = strategy.differentiation.find((d) => d.concept_id === currentConcept.id);
+
+                return (
+                  <div className="space-y-4 pt-2">
+                    <div className="p-4 rounded-xl bg-background/80 border border-border space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/70 pb-3">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h4 className="text-base font-bold text-foreground">{currentConcept.name}</h4>
+                            {currentConcept.id === strategy.recommended_concept_id && (
+                              <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 font-bold">
+                                Recommended Direction
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-foreground/90 font-medium italic pt-1">
+                            &ldquo;{currentConcept.pitch}&rdquo;
+                          </p>
+                        </div>
+                        <div className="text-[11px] font-mono text-muted-foreground">
+                          {currentConcept.feasibility_assessment}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                        <div className="space-y-1">
+                          <span className="font-semibold text-foreground text-[11px]">Problem Statement:</span>
+                          <p className="text-muted-foreground text-[11px] leading-relaxed">{currentConcept.problem_statement}</p>
+                        </div>
+                        <div className="space-y-1">
+                          <span className="font-semibold text-foreground text-[11px]">Proposed Solution:</span>
+                          <p className="text-muted-foreground text-[11px] leading-relaxed">{currentConcept.proposed_solution}</p>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5 pt-1 text-xs">
+                        <span className="font-semibold text-foreground text-[11px]">Core Workflow:</span>
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                          {currentConcept.core_workflow.map((step, idx) => (
+                            <div key={idx} className="flex-1 p-2.5 rounded-lg bg-muted/60 border border-border/60 text-[11px]">
+                              <span className="font-mono text-[9px] text-muted-foreground block">STEP {idx + 1}</span>
+                              <span className="text-foreground">{step}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-emerald-500/5 border border-emerald-500/20 text-xs space-y-1">
+                        <span className="font-semibold text-emerald-700 dark:text-emerald-300 text-[11px]">
+                          Defensible Differentiator:
+                        </span>
+                        <p className="text-emerald-950 dark:text-emerald-100 text-[11px] leading-relaxed">
+                          {currentConcept.differentiator}
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-1">
+                        <div className="space-y-1">
+                          <span className="font-semibold text-foreground text-[11px]">Technical Challenge:</span>
+                          <p className="text-muted-foreground text-[11px]">{currentConcept.technical_challenge}</p>
+                        </div>
+                        <div className="space-y-1">
+                          <span className="font-semibold text-foreground text-[11px]">Assumptions to Validate:</span>
+                          <ul className="text-muted-foreground text-[11px] list-disc pl-4 space-y-0.5">
+                            {currentConcept.validation_assumptions.map((a, i) => (
+                              <li key={i}>{a}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Differentiation Analysis Card */}
+                    {currentDiff && (
+                      <div className="p-4 rounded-xl bg-muted/30 border border-border space-y-3">
+                        <span className="text-xs font-mono uppercase tracking-wider font-bold text-foreground block">
+                          Differentiation Breakdown
+                        </span>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+                          <div className="space-y-1">
+                            <span className="font-mono text-[10px] text-muted-foreground uppercase font-semibold">Conventional Aspects</span>
+                            <ul className="text-[11px] text-muted-foreground list-disc pl-3.5 space-y-0.5">
+                              {currentDiff.conventional_aspects.map((item, i) => <li key={i}>{item}</li>)}
+                            </ul>
+                          </div>
+                          <div className="space-y-1">
+                            <span className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400 uppercase font-semibold">Distinctive Advantage</span>
+                            <ul className="text-[11px] text-emerald-700 dark:text-emerald-300 list-disc pl-3.5 space-y-0.5">
+                              {currentDiff.distinctive_aspects.map((item, i) => <li key={i}>{item}</li>)}
+                            </ul>
+                          </div>
+                          <div className="space-y-1">
+                            <span className="font-mono text-[10px] text-muted-foreground uppercase font-semibold">Competing Approaches</span>
+                            <ul className="text-[11px] text-muted-foreground list-disc pl-3.5 space-y-0.5">
+                              {currentDiff.competing_approaches.map((item, i) => <li key={i}>{item}</li>)}
+                            </ul>
+                          </div>
+                          <div className="space-y-1">
+                            <span className="font-mono text-[10px] text-amber-600 dark:text-amber-400 uppercase font-semibold">Unknown / Unvalidated</span>
+                            <ul className="text-[11px] text-amber-700 dark:text-amber-300 list-disc pl-3.5 space-y-0.5">
+                              {currentDiff.unknown_factors.map((item, i) => <li key={i}>{item}</li>)}
+                            </ul>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+
+            {/* 3. Proportional Technical Architecture */}
+            <div className="p-5 rounded-2xl border border-border bg-card/40 space-y-3">
+              <h3 className="text-xs font-mono uppercase tracking-wider font-bold text-foreground">
+                3. Proportional Technical Architecture
+              </h3>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="p-3.5 rounded-xl bg-background/80 border border-border space-y-1">
+                  <span className="font-mono text-[10px] uppercase text-muted-foreground font-semibold">Frontend Tier</span>
+                  <p className="text-foreground text-[11px] font-medium">{strategy.technical_architecture.frontend}</p>
+                </div>
+                <div className="p-3.5 rounded-xl bg-background/80 border border-border space-y-1">
+                  <span className="font-mono text-[10px] uppercase text-muted-foreground font-semibold">Backend Engine</span>
+                  <p className="text-foreground text-[11px] font-medium">{strategy.technical_architecture.backend}</p>
+                </div>
+                <div className="p-3.5 rounded-xl bg-background/80 border border-border space-y-1">
+                  <span className="font-mono text-[10px] uppercase text-muted-foreground font-semibold">Persistence Layer</span>
+                  <p className="text-foreground text-[11px] font-medium">{strategy.technical_architecture.database}</p>
+                </div>
+              </div>
+
+              {/* Data Flow Steps */}
+              <div className="p-3.5 rounded-xl bg-background/80 border border-border space-y-2 text-xs">
+                <span className="font-semibold text-foreground text-xs">End-to-End Data Flow:</span>
+                <div className="space-y-1 font-mono text-[11px] text-muted-foreground">
+                  {strategy.technical_architecture.data_flow.map((step, idx) => (
+                    <div key={idx} className="leading-relaxed">{step}</div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Modules Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                {strategy.technical_architecture.modules.map((mod, idx) => (
+                  <div key={idx} className="p-3 rounded-lg bg-muted/40 border border-border/60 space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-foreground text-xs">{mod.name}</span>
+                      <span className="font-mono text-[9px] text-muted-foreground">{mod.technologies.join(", ")}</span>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">{mod.responsibility}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* 4. MVP Definition & Scope Boundaries */}
+            <div className="p-5 rounded-2xl border border-border bg-card/40 space-y-3">
+              <h3 className="text-xs font-mono uppercase tracking-wider font-bold text-foreground">
+                4. MVP Definition & Scope Boundaries
+              </h3>
+
+              <div className="p-3.5 rounded-xl bg-background/80 border border-border space-y-1 text-xs">
+                <span className="font-semibold text-foreground text-xs">Core User Journey:</span>
+                <p className="text-muted-foreground text-[11px] leading-relaxed">{strategy.mvp_definition.core_journey}</p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <div className="p-3.5 rounded-xl bg-emerald-500/5 border border-emerald-500/20 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[10px] uppercase font-bold text-emerald-700 dark:text-emerald-300">
+                      Must Build (Essential)
+                    </span>
+                    <span className="font-mono text-[10px] text-emerald-600">
+                      {strategy.mvp_definition.must_build.length} Features
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {strategy.mvp_definition.must_build.map((f) => (
+                      <div key={f.id} className="p-2 rounded bg-card/80 border border-emerald-500/20 text-[11px]">
+                        <span className="font-semibold text-foreground block">{f.title}</span>
+                        <span className="text-muted-foreground text-[10px]">{f.description}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-blue-500/5 border border-blue-500/20 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[10px] uppercase font-bold text-blue-700 dark:text-blue-300">
+                      Should Build (Quality)
+                    </span>
+                    <span className="font-mono text-[10px] text-blue-600">
+                      {strategy.mvp_definition.should_build.length} Features
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {strategy.mvp_definition.should_build.map((f) => (
+                      <div key={f.id} className="p-2 rounded bg-card/80 border border-blue-500/20 text-[11px]">
+                        <span className="font-semibold text-foreground block">{f.title}</span>
+                        <span className="text-muted-foreground text-[10px]">{f.description}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-muted/40 border border-border space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[10px] uppercase font-bold text-muted-foreground">
+                      Explicitly Deferred
+                    </span>
+                    <span className="font-mono text-[10px] text-muted-foreground">
+                      {strategy.mvp_definition.explicitly_deferred.length} Items
+                    </span>
+                  </div>
+                  <ul className="space-y-1 text-muted-foreground text-[11px] list-disc pl-4">
+                    {strategy.mvp_definition.explicitly_deferred.map((d, i) => (
+                      <li key={i}>{d}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+
+              {/* Prototype vs Live Working Boundaries */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-1">
+                <div className="p-3 rounded-lg bg-background/80 border border-border space-y-1">
+                  <span className="font-mono text-[10px] uppercase text-emerald-600 dark:text-emerald-400 font-bold block">
+                    Must Work Live
+                  </span>
+                  <ul className="text-[10px] text-muted-foreground list-disc pl-3.5 space-y-0.5">
+                    {strategy.mvp_definition.must_work_live.map((w, i) => <li key={i}>{w}</li>)}
+                  </ul>
+                </div>
+                <div className="p-3 rounded-lg bg-background/80 border border-border space-y-1">
+                  <span className="font-mono text-[10px] uppercase text-blue-600 dark:text-blue-400 font-bold block">
+                    Acceptable Mocks
+                  </span>
+                  <ul className="text-[10px] text-muted-foreground list-disc pl-3.5 space-y-0.5">
+                    {strategy.mvp_definition.acceptable_mocks.map((m, i) => <li key={i}>{m}</li>)}
+                  </ul>
+                </div>
+                <div className="p-3 rounded-lg bg-background/80 border border-border space-y-1">
+                  <span className="font-mono text-[10px] uppercase text-rose-600 dark:text-rose-400 font-bold block">
+                    Unacceptable Mocks
+                  </span>
+                  <ul className="text-[10px] text-muted-foreground list-disc pl-3.5 space-y-0.5">
+                    {strategy.mvp_definition.unacceptable_mocks.map((u, i) => <li key={i}>{u}</li>)}
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            {/* 5. Implementation Roadmap */}
+            <div className="p-5 rounded-2xl border border-border bg-card/40 space-y-3">
+              <h3 className="text-xs font-mono uppercase tracking-wider font-bold text-foreground">
+                5. Implementation Roadmap (Phased Pacing)
+              </h3>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                {strategy.implementation_roadmap.map((ms) => (
+                  <div key={ms.id} className="p-4 rounded-xl bg-background/80 border border-border space-y-2">
+                    <div className="flex items-center justify-between border-b border-border/70 pb-2">
+                      <span className="font-mono text-[10px] uppercase text-muted-foreground font-semibold">
+                        {ms.phase}
+                      </span>
+                      <span className="font-mono text-[10px] font-bold text-foreground">
+                        {ms.estimated_effort_range}
+                      </span>
+                    </div>
+                    <span className="font-bold text-foreground text-xs block">{ms.name}</span>
+                    <p className="text-[11px] text-muted-foreground">{ms.objective}</p>
+
+                    <div className="space-y-1 pt-1">
+                      <span className="font-semibold text-foreground text-[10px] uppercase font-mono block">Tasks:</span>
+                      <ul className="text-[10px] text-muted-foreground list-disc pl-3.5 space-y-0.5">
+                        {ms.tasks.map((t, i) => <li key={i}>{t}</li>)}
+                      </ul>
+                    </div>
+
+                    <div className="text-[10px] text-muted-foreground font-mono pt-1">
+                      Verify: {ms.verification_method}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* 6. Risk Register */}
+            <div className="p-5 rounded-2xl border border-border bg-card/40 space-y-3">
+              <h3 className="text-xs font-mono uppercase tracking-wider font-bold text-foreground">
+                6. Risk Register & Mitigations
+              </h3>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                {strategy.risk_register.map((risk, idx) => (
+                  <div key={idx} className="p-3.5 rounded-xl bg-background/80 border border-border space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-foreground text-xs">{risk.category}</span>
+                      <span
+                        className={`text-[9px] font-mono uppercase px-2 py-0.5 rounded-full font-bold ${
+                          risk.severity === "HIGH"
+                            ? "bg-rose-500/10 text-rose-600 border border-rose-500/20"
+                            : "bg-amber-500/10 text-amber-600 border border-amber-500/20"
+                        }`}
+                      >
+                        {risk.severity} Severity
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground leading-relaxed">{risk.description}</p>
+                    <div className="p-2 rounded bg-muted/60 border border-border/60 text-[10px] space-y-0.5">
+                      <span className="font-semibold text-foreground block">Mitigation:</span>
+                      <span className="text-muted-foreground">{risk.mitigation}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* 7. Demo & Submission Strategy */}
+            <div className="p-5 rounded-2xl border border-border bg-card/40 space-y-3">
+              <h3 className="text-xs font-mono uppercase tracking-wider font-bold text-foreground">
+                7. Demo Narrative & Submission Checklist
+              </h3>
+
+              <div className="p-3.5 rounded-xl bg-background/80 border border-border space-y-1.5 text-xs">
+                <span className="font-semibold text-foreground text-xs">Recommended Demo Script (3 Minutes):</span>
+                <pre className="text-[11px] font-sans text-muted-foreground whitespace-pre-wrap leading-relaxed">
+                  {strategy.demo_and_submission.demo_narrative}
+                </pre>
+              </div>
+
+              {/* Checklist items */}
+              <div className="space-y-1.5 pt-1">
+                <span className="font-semibold text-foreground text-xs block">
+                  Mandatory Submission Readiness Checklist:
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                  {strategy.demo_and_submission.submission_checklist.map((item) => (
+                    <div
+                      key={item.item_key}
+                      className="p-3 rounded-lg bg-background/80 border border-border flex items-start gap-2.5"
+                    >
+                      <span className="text-muted-foreground text-xs font-mono">☐</span>
+                      <div className="space-y-0.5">
+                        <span className="font-semibold text-foreground text-xs block">{item.label}</span>
+                        <p className="text-[10px] text-muted-foreground">{item.verification_guidance}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* 8. Requirement-to-Feature Traceability Matrix */}
+            <div className="p-5 rounded-2xl border border-border bg-card/40 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-mono uppercase tracking-wider font-bold text-foreground">
+                  8. Requirement-to-Feature Traceability Matrix
+                </h3>
+                <span className="text-[11px] font-mono text-muted-foreground">
+                  100% Traceable to Verified Rules
+                </span>
+              </div>
+
+              <div className="overflow-x-auto rounded-xl border border-border">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-muted/60 border-b border-border text-[10px] font-mono uppercase text-muted-foreground">
+                      <th className="py-2.5 px-3">Opportunity Requirement</th>
+                      <th className="py-2.5 px-3">Proposed Project Feature</th>
+                      <th className="py-2.5 px-3">Evidence / Citation</th>
+                      <th className="py-2.5 px-3">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {strategy.traceability_matrix.map((row, idx) => (
+                      <tr key={idx} className="hover:bg-muted/20 transition-colors">
+                        <td className="py-2.5 px-3 text-foreground font-medium text-[11px] max-w-xs">
+                          {row.requirement_description}
+                        </td>
+                        <td className="py-2.5 px-3 text-muted-foreground text-[11px]">
+                          {row.proposed_feature}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono text-[10px] text-muted-foreground max-w-xs truncate">
+                          {row.source_or_evidence_reference}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span
+                            className={`font-mono text-[9px] uppercase px-2 py-0.5 rounded-full font-bold ${
+                              row.coverage_status === "ADDRESSED"
+                                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
+                                : "bg-amber-500/10 text-amber-600 border border-amber-500/20"
+                            }`}
+                          >
+                            {row.coverage_status.replace("_", " ")}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="p-6 rounded-xl border border-dashed border-border text-center space-y-2">
+            <p className="text-xs font-medium text-foreground">
+              No strategy plan generated yet for this opportunity.
+            </p>
+            <p className="text-[11px] text-muted-foreground max-w-md mx-auto">
+              Click &ldquo;Generate Project Strategy&rdquo; above to transform verified organizer requirements into an evidence-backed implementation plan with architecture, MVP scope, and milestone pacing.
             </p>
           </div>
         )}

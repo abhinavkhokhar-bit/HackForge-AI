@@ -556,3 +556,253 @@ export async function fetchUserMatches(
 
   return handleResponse<OpportunityMatchScore[]>(res);
 }
+
+// =============================================================================
+// Strategy Intelligence Types & API Client (Prompt 08)
+// =============================================================================
+
+export type GenerationMode = "DETERMINISTIC" | "AI_ASSISTED" | "AI_FALLBACK";
+
+export type InformationProvenance =
+  | "VERIFIED_ORGANIZER"
+  | "ORGANIZER_PROVIDED_UNVERIFIED"
+  | "CURATED_INTERPRETATION"
+  | "SYSTEM_INFERENCE"
+  | "UNKNOWN";
+
+export interface OpportunityRequirementClaim {
+  rule_id?: string | null;
+  evidence_id?: string | null;
+  source_id?: string | null;
+  category: string;
+  statement: string;
+  provenance: InformationProvenance;
+  source_url?: string | null;
+}
+
+export interface OpportunityUnderstanding {
+  title: string;
+  category: string;
+  organizer: string;
+  core_challenge: string;
+  deliverables: string[];
+  explicit_technologies: string[];
+  eligibility_constraints: string[];
+  submission_requirements: string[];
+  judging_criteria: string[];
+  deadlines: string[];
+  extracted_requirements: OpportunityRequirementClaim[];
+}
+
+export interface ProjectConcept {
+  id: string;
+  name: string;
+  pitch: string;
+  problem_statement: string;
+  target_user: string;
+  proposed_solution: string;
+  core_workflow: string[];
+  fit_rationale: string;
+  differentiator: string;
+  technical_challenge: string;
+  feasibility_assessment: string;
+  addressed_requirements: string[];
+  validation_assumptions: string[];
+}
+
+export interface DifferentiationAnalysis {
+  concept_id: string;
+  conventional_aspects: string[];
+  distinctive_aspects: string[];
+  evidence_basis: string[];
+  competing_approaches: string[];
+  unknown_factors: string[];
+}
+
+export interface ArchitectureModule {
+  name: string;
+  responsibility: string;
+  technologies: string[];
+}
+
+export interface TechnicalArchitecture {
+  recommended_concept_id: string;
+  frontend: string;
+  backend: string;
+  database: string;
+  ai_model?: string | null;
+  external_integrations: string[];
+  data_flow: string[];
+  modules: ArchitectureModule[];
+  security_considerations: string[];
+  deployment_considerations: string[];
+}
+
+export interface MvpFeature {
+  id: string;
+  title: string;
+  description: string;
+  addressed_rule_id?: string | null;
+  is_essential: boolean;
+}
+
+export interface MvpDefinition {
+  core_journey: string;
+  must_build: MvpFeature[];
+  should_build: MvpFeature[];
+  could_build: MvpFeature[];
+  explicitly_deferred: string[];
+  must_work_live: string[];
+  acceptable_mocks: string[];
+  unacceptable_mocks: string[];
+}
+
+export interface ImplementationMilestone {
+  id: string;
+  name: string;
+  phase: string;
+  objective: string;
+  tasks: string[];
+  dependencies: string[];
+  deliverables: string[];
+  acceptance_criteria: string[];
+  estimated_effort_range: string;
+  risks: string[];
+  verification_method: string;
+}
+
+export type RiskSeverity = "HIGH" | "MEDIUM" | "LOW";
+export type RiskLikelihood = "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
+
+export interface RiskItem {
+  category: string;
+  description: string;
+  severity: RiskSeverity;
+  likelihood: RiskLikelihood;
+  mitigation: string;
+  validation_action: string;
+}
+
+export interface SubmissionChecklistItem {
+  item_key: string;
+  label: string;
+  is_mandatory: boolean;
+  source_rule_id?: string | null;
+  verification_guidance: string;
+}
+
+export interface DemoSubmissionStrategy {
+  demo_narrative: string;
+  key_journey: string;
+  must_work_live: string[];
+  sample_data_features: string[];
+  evidence_to_collect: string[];
+  required_artifacts: string[];
+  submission_checklist: SubmissionChecklistItem[];
+}
+
+export type RequirementCoverageStatus =
+  | "ADDRESSED"
+  | "PARTIALLY_ADDRESSED"
+  | "NOT_ADDRESSED"
+  | "NEEDS_VERIFICATION";
+
+export interface RequirementCoverageItem {
+  rule_id?: string | null;
+  category: string;
+  requirement_description: string;
+  proposed_feature: string;
+  source_or_evidence_reference: string;
+  coverage_status: RequirementCoverageStatus;
+  notes: string;
+}
+
+export interface OpportunityStrategy {
+  id: string;
+  user_id: string;
+  opportunity_id: string;
+  generation_mode: GenerationMode;
+  algorithm_version: string;
+  is_actionable: boolean;
+  eligibility_context: MatchEligibilityContext;
+  matching_score?: number | null;
+  matching_confidence?: MatchConfidence | null;
+  advisory_warnings: string[];
+  opportunity_understanding: OpportunityUnderstanding;
+  concepts: ProjectConcept[];
+  recommended_concept_id: string;
+  differentiation: DifferentiationAnalysis[];
+  technical_architecture: TechnicalArchitecture;
+  mvp_definition: MvpDefinition;
+  implementation_roadmap: ImplementationMilestone[];
+  risk_register: RiskItem[];
+  demo_and_submission: DemoSubmissionStrategy;
+  traceability_matrix: RequirementCoverageItem[];
+  generation_notes: string;
+  calculated_at: string;
+}
+
+/**
+ * Generates an evidence-grounded project strategy for the authenticated user.
+ */
+export async function generateOpportunityStrategy(
+  idOrSlug: string,
+  token?: string | null
+): Promise<OpportunityStrategy> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/opportunities/${encodeURIComponent(idOrSlug)}/strategy`;
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers: buildHeaders(token),
+    cache: "no-store",
+  });
+
+  return handleResponse<OpportunityStrategy>(res);
+}
+
+/**
+ * Fetches the existing stored project strategy for the authenticated user on an opportunity.
+ */
+export async function fetchOpportunityStrategy(
+  idOrSlug: string,
+  token?: string | null
+): Promise<OpportunityStrategy | null> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/opportunities/${encodeURIComponent(idOrSlug)}/strategy`;
+
+  const res = await fetch(url, {
+    method: "GET",
+    headers: buildHeaders(token),
+    cache: "no-store",
+  });
+
+  if (res.status === 404) {
+    return null;
+  }
+
+  return handleResponse<OpportunityStrategy>(res);
+}
+
+/**
+ * Fetches a strategy run by its UUID.
+ */
+export async function fetchStrategyById(
+  strategyId: string,
+  token?: string | null
+): Promise<OpportunityStrategy | null> {
+  const base = getApiBaseUrl();
+  const url = `${base}/api/v1/strategies/${encodeURIComponent(strategyId)}`;
+
+  const res = await fetch(url, {
+    method: "GET",
+    headers: buildHeaders(token),
+    cache: "no-store",
+  });
+
+  if (res.status === 404) {
+    return null;
+  }
+
+  return handleResponse<OpportunityStrategy>(res);
+}

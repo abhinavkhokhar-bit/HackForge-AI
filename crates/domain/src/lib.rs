@@ -9,6 +9,7 @@ pub mod eligibility;
 pub mod matching;
 pub mod opportunity;
 pub mod profile;
+pub mod strategy;
 
 pub use auth::{AuthenticatedUser, JwtAlgorithm};
 pub use eligibility::{
@@ -20,8 +21,8 @@ pub use eligibility::{
 pub use matching::{
     evaluate_available_time_fit, evaluate_context_fit, evaluate_experience_level_fit,
     evaluate_opportunity_match, evaluate_skills_overlap, evaluate_technology_overlap,
-    extract_target_skills, normalize_tokens, FactorScoreBreakdown, MatchConfidence,
-    MatchEligibilityContext, OpportunityMatchScore, MATCHING_ALGORITHM_VERSION,
+    extract_target_skills, normalize_tokens, FactorDataStatus, FactorScoreBreakdown,
+    MatchConfidence, MatchEligibilityContext, OpportunityMatchScore, MATCHING_ALGORITHM_VERSION,
 };
 pub use opportunity::{
     CreateEvidenceRequest, CreateOpportunityRequest, CreateSourceRequest, Opportunity,
@@ -32,6 +33,14 @@ pub use opportunity::{
 };
 pub use profile::{
     CreateProfileRequest, DegreeLevel, ExperienceLevel, UpdateProfileRequest, UserProfile,
+};
+pub use strategy::{
+    generate_deterministic_strategy, ArchitectureModule, DemoSubmissionStrategy,
+    DifferentiationAnalysis, GenerationMode, ImplementationMilestone, InformationProvenance,
+    MvpDefinition, MvpFeature, OpportunityRequirementClaim, OpportunityStrategy,
+    OpportunityUnderstanding, ProjectConcept, RequirementCoverageItem, RequirementCoverageStatus,
+    RiskItem, RiskLikelihood, RiskSeverity, SubmissionChecklistItem, TechnicalArchitecture,
+    STRATEGY_ALGORITHM_VERSION,
 };
 
 #[cfg(feature = "serde")]

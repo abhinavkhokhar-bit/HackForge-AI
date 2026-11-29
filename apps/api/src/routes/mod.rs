@@ -95,6 +95,12 @@ pub fn create_router(
                 post(opportunities::evaluate_opportunity_match)
                     .get(opportunities::get_opportunity_match),
             )
+            .route(
+                "/api/v1/opportunities/:id/strategy",
+                post(opportunities::generate_opportunity_strategy)
+                    .get(opportunities::get_opportunity_strategy),
+            )
+            .route("/api/v1/strategies/:id", get(opportunities::get_strategy_by_id))
             .route("/api/v1/matches", get(opportunities::list_user_matches))
             .with_state(pg_pool.clone())
             .layer(axum::middleware::from_fn_with_state(

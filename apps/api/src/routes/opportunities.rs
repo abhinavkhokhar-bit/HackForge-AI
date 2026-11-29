@@ -1,8 +1,10 @@
 //! Public opportunity discovery and detail endpoints.
 
+use crate::ai::GeminiStrategyClient;
 use crate::auth::{AdminIdentity, AuthUser};
 use crate::db::{
     eligibility_repo, matching_repo, opportunity_repo, profile_repo, set_transaction_identity,
+    strategy_repo,
 };
 use crate::error::ApiError;
 use axum::extract::{Path, Query, State};
@@ -10,9 +12,11 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::Json;
 use chrono::Utc;
+use domain::strategy::{generate_deterministic_strategy, GenerationMode};
 use domain::{OpportunityDetail, OpportunityListQuery, OpportunitySummary};
 use serde::Serialize;
 use sqlx::PgPool;
+use uuid::Uuid;
 
 /// Paginated opportunity collection response structure.
 #[derive(Debug, Serialize)]
@@ -373,4 +377,157 @@ pub async fn list_user_matches(
     tx.commit().await.map_err(|_| ApiError::Internal)?;
 
     Ok((StatusCode::OK, Json(scores)))
+}
+
+/// POST /api/v1/opportunities/:id_or_slug/strategy
+///
+/// Generates an evidence-grounded project strategy converting opportunity requirements
+/// into actionable architecture, MVP scope, milestones, and risk registers.
+pub async fn generate_opportunity_strategy(
+    State(pool): State<PgPool>,
+    auth_user: AuthUser,
+    Path(id_or_slug): Path<String>,
+) -> Result<impl IntoResponse, ApiError> {
+    let user_id = auth_user.0.id;
+    let admin_identity = AdminIdentity::from_authenticated_user(&auth_user.0);
+
+    // 1. Resolve opportunity
+    let opp = opportunity_repo::get_opportunity_by_id_or_slug(
+        &pool,
+        &id_or_slug,
+        Some(user_id),
+        admin_identity.as_ref(),
+    )
+    .await?
+    .ok_or_else(|| ApiError::NotFound("Opportunity not found or unavailable.".to_string()))?;
+
+    // 2. Start transaction with user identity
+    let mut tx = pool.begin().await.map_err(|e| {
+        tracing::error!(error = %e, "Failed to start strategy transaction");
+        ApiError::Internal
+    })?;
+
+    set_transaction_identity(&mut tx, user_id).await.map_err(|e| {
+        tracing::error!(error = %e, "Failed to set transaction identity for strategy");
+        ApiError::Internal
+    })?;
+
+    // 3. Fetch optional user profile (empty profile uses default fallback)
+    let profile = profile_repo::get_profile_by_user_id(&mut tx, user_id).await?;
+
+    // 4. Fetch opportunity rules, sources, evidence, assessment, and match score
+    let rules = eligibility_repo::get_rules_for_opportunity(&pool, opp.opportunity.id).await?;
+    let sources = opportunity_repo::get_opportunity_sources(&pool, opp.opportunity.id).await?;
+    let evidence = opportunity_repo::get_opportunity_evidence(&pool, opp.opportunity.id).await?;
+    let assessment = eligibility_repo::get_assessment(&mut tx, user_id, opp.opportunity.id).await?;
+    let match_score = matching_repo::get_match_score(&mut tx, user_id, opp.opportunity.id).await?;
+
+    // 5. Check AI enrichment client
+    let mut mode = GenerationMode::Deterministic;
+    let mut enriched_concepts = None;
+
+    if let Some(ai_client) = GeminiStrategyClient::from_env() {
+        let user_tech = profile.as_ref().map(|p| p.primary_technologies.join(", "));
+        match ai_client.enrich_concepts(&opp.opportunity, user_tech.as_deref()).await {
+            Ok(Some((c, d))) => {
+                mode = GenerationMode::AiAssisted;
+                enriched_concepts = Some((c, d));
+            }
+            Ok(None) | Err(_) => {
+                mode = GenerationMode::AiFallback;
+            }
+        }
+    }
+
+    // 6. Synthesize strategy in domain engine
+    let strategy_id = Uuid::new_v4();
+    let now = Utc::now();
+    let mut strategy = generate_deterministic_strategy(
+        strategy_id,
+        user_id,
+        &opp.opportunity,
+        &rules,
+        &sources,
+        &evidence,
+        profile.as_ref(),
+        assessment.map(|a| a.status),
+        match_score.as_ref(),
+        mode,
+        now,
+    );
+
+    // If AI enrichment succeeded, integrate concepts and differentiation while preserving strict traceability
+    if let Some((concepts, diff)) = enriched_concepts {
+        strategy.concepts = concepts;
+        strategy.differentiation = diff;
+        strategy.generation_mode = GenerationMode::AiAssisted;
+    }
+
+    // 7. Persist strategy run
+    strategy_repo::save_strategy_run(&mut tx, &strategy).await?;
+
+    tx.commit().await.map_err(|e| {
+        tracing::error!(error = %e, "Failed to commit strategy transaction");
+        ApiError::Internal
+    })?;
+
+    Ok((StatusCode::OK, Json(strategy)))
+}
+
+/// GET /api/v1/opportunities/:id_or_slug/strategy
+///
+/// Fetches the latest stored strategy run for the authenticated user on this opportunity.
+pub async fn get_opportunity_strategy(
+    State(pool): State<PgPool>,
+    auth_user: AuthUser,
+    Path(id_or_slug): Path<String>,
+) -> Result<impl IntoResponse, ApiError> {
+    let user_id = auth_user.0.id;
+    let admin_identity = AdminIdentity::from_authenticated_user(&auth_user.0);
+
+    let opp = opportunity_repo::get_opportunity_by_id_or_slug(
+        &pool,
+        &id_or_slug,
+        Some(user_id),
+        admin_identity.as_ref(),
+    )
+    .await?
+    .ok_or_else(|| ApiError::NotFound("Opportunity not found or unavailable.".to_string()))?;
+
+    let mut tx = pool.begin().await.map_err(|_| ApiError::Internal)?;
+    set_transaction_identity(&mut tx, user_id).await.map_err(|_| ApiError::Internal)?;
+
+    let strategy = strategy_repo::get_strategy_run(&mut tx, user_id, opp.opportunity.id).await?;
+    tx.commit().await.map_err(|_| ApiError::Internal)?;
+
+    match strategy {
+        Some(s) => Ok((StatusCode::OK, Json(s))),
+        None => Err(ApiError::NotFound(
+            "No project strategy found for this opportunity. Run strategy generation first.".to_string(),
+        )),
+    }
+}
+
+/// GET /api/v1/strategies/:id
+///
+/// Retrieves a specific strategy run by its UUID for the authenticated user.
+pub async fn get_strategy_by_id(
+    State(pool): State<PgPool>,
+    auth_user: AuthUser,
+    Path(strategy_id): Path<Uuid>,
+) -> Result<impl IntoResponse, ApiError> {
+    let user_id = auth_user.0.id;
+
+    let mut tx = pool.begin().await.map_err(|_| ApiError::Internal)?;
+    set_transaction_identity(&mut tx, user_id).await.map_err(|_| ApiError::Internal)?;
+
+    let strategy = strategy_repo::get_strategy_by_id(&mut tx, user_id, strategy_id).await?;
+    tx.commit().await.map_err(|_| ApiError::Internal)?;
+
+    match strategy {
+        Some(s) => Ok((StatusCode::OK, Json(s))),
+        None => Err(ApiError::NotFound(
+            "Strategy run not found or access denied.".to_string(),
+        )),
+    }
 }

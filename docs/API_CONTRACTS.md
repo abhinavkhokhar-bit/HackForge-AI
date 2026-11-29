@@ -585,3 +585,193 @@ Protected endpoints require a valid Supabase JWT in the `Authorization: Bearer <
 - **Description:** Returns the authenticated user's ranked opportunity match scores, ordered by `overall_score DESC, calculated_at DESC`.
 - **Response `200 OK`:** Array of `OpportunityMatchScore` objects.
 
+---
+
+### 2.9 Evidence-Grounded Strategy Intelligence Endpoints (Prompt 08)
+
+#### `POST /api/v1/opportunities/{id}/strategy`
+- **Auth:** Authenticated User (Bearer JWT with `role = "authenticated"`)
+- **Description:** Synthesizes an evidence-backed project strategy tailored to verified opportunity requirements. Prioritizes feasibility, differentiation, and compliance over speculative complexity.
+- **Invariants:**
+  - **Eligibility Gate:** If eligibility is `INELIGIBLE`, `NEEDS_VERIFICATION`, or `NOT_ASSESSED`, `is_actionable = false` with prominent advisory warnings.
+  - **Generation Modes:** `DETERMINISTIC` (pure domain synthesis), `AI_ASSISTED` (server-side Gemini enriched), `AI_FALLBACK` (graceful fallback on AI error/timeout).
+  - **Traceability:** 100% of opportunity requirements are mapped to proposed project features with source/evidence citations.
+- **Response `200 OK`:**
+```json
+{
+  "id": "e3333333-3333-4333-8333-333333333333",
+  "user_id": "11111111-1111-4111-8111-111111111111",
+  "opportunity_id": "c1f7b779-1bf4-4f68-98e3-0d5b4528148e",
+  "generation_mode": "DETERMINISTIC",
+  "algorithm_version": "1.0.0",
+  "is_actionable": true,
+  "eligibility_context": "ELIGIBLE",
+  "matching_score": 92,
+  "matching_confidence": "HIGH",
+  "advisory_warnings": [],
+  "opportunity_understanding": {
+    "title": "Systems Innovation Hackathon 2026",
+    "category": "hackathon",
+    "organizer": "Systems Collective",
+    "core_challenge": "Build robust low-level systems with verified type-safety.",
+    "deliverables": [
+      "Public Git repository containing readable source code, build scripts, and documentation.",
+      "Demonstration video (2-3 minutes) showcasing a functional end-to-end user journey."
+    ],
+    "explicit_technologies": ["Rust", "PostgreSQL", "Docker"],
+    "eligibility_constraints": ["Must demonstrate Rust programming proficiency"],
+    "submission_requirements": ["Submission must be finalized before the deadline."],
+    "judging_criteria": ["Technical execution, code quality, and verifiable working functionality."],
+    "deadlines": ["Submission Deadline: 2026-12-15 23:59 UTC"],
+    "extracted_requirements": [
+      {
+        "rule_id": "r1111111-1111-4111-8111-111111111111",
+        "evidence_id": "e1111111-1111-4111-8111-111111111111",
+        "source_id": "s1111111-1111-4111-8111-111111111111",
+        "category": "skill_technology",
+        "statement": "Must demonstrate Rust programming proficiency",
+        "provenance": "VERIFIED_ORGANIZER",
+        "source_url": "https://systemsinnovation.dev/rules"
+      }
+    ]
+  },
+  "concepts": [
+    {
+      "id": "concept-1",
+      "name": "Systems Innovation Nexus: Automated Verification Suite",
+      "pitch": "A robust, deterministic verification engine designed to address low-level systems with zero unverified claims.",
+      "problem_statement": "Competitors suffer from fragile pipelines and ambiguous constraints.",
+      "target_user": "Engineers and evaluators seeking reliable automated verification.",
+      "proposed_solution": "A high-assurance pipeline that audits input integrity and outputs verifiable audit trails.",
+      "core_workflow": [
+        "User submits project artifacts via authenticated API.",
+        "Engine evaluates strict deterministic rules.",
+        "Outputs transparent verification report."
+      ],
+      "fit_rationale": "Directly tackles core hackathon requirements with rigorous technical depth.",
+      "differentiator": "Proposed advantage: Deterministic mathematical verification rather than speculative probabilistic scoring.",
+      "technical_challenge": "Enforcing strict type safety and sub-millisecond rule evaluation.",
+      "feasibility_assessment": "High feasibility: Well-bounded scope leveraging team's core technical proficiencies.",
+      "addressed_requirements": ["Must demonstrate Rust programming proficiency"],
+      "validation_assumptions": ["Organizers prioritize measurable correctness over decorative UI."]
+    }
+  ],
+  "recommended_concept_id": "concept-1",
+  "differentiation": [
+    {
+      "concept_id": "concept-1",
+      "conventional_aspects": ["Standard web API endpoints and relational persistence."],
+      "distinctive_aspects": ["Potential differentiator: Zero black-box AI guessing—every finding is cited with provenance."],
+      "evidence_basis": ["Supported by verified rules and strict type-safe domain constraints."],
+      "competing_approaches": ["Generic LLM wrappers that produce hallucinated summaries."],
+      "unknown_factors": ["Organizer openness to CLI/API demonstrations vs visual presentations."]
+    }
+  ],
+  "technical_architecture": {
+    "recommended_concept_id": "concept-1",
+    "frontend": "Next.js 15 (React 19, TypeScript, Tailwind CSS) for a clean, accessible editorial UI.",
+    "backend": "Rust (Axum 0.7, Tokio, SQLx) for type-safe, sub-millisecond deterministic processing.",
+    "database": "PostgreSQL 16 with Row-Level Security (RLS) for rock-solid multi-tenant data isolation.",
+    "ai_model": null,
+    "external_integrations": ["Target platform APIs", "GitHub API"],
+    "data_flow": ["Client request -> JWT verification -> Domain engine -> RLS persistence"],
+    "modules": [
+      {
+        "name": "Core Domain Engine",
+        "responsibility": "Pure deterministic business logic and rule evaluations.",
+        "technologies": ["Rust"]
+      }
+    ],
+    "security_considerations": ["Strict server-side JWT verification", "PostgreSQL RLS on all tables"],
+    "deployment_considerations": ["Stateless container backend", "Static/SSR edge frontend"]
+  },
+  "mvp_definition": {
+    "core_journey": "Input artifacts -> Audit against rules -> Verifiable compliance report",
+    "must_build": [
+      {
+        "id": "feat-1",
+        "title": "Rule-Based Verification Pipeline",
+        "description": "Deterministic evaluation of input artifacts against verified organizer requirements.",
+        "addressed_rule_id": "r1111111-1111-4111-8111-111111111111",
+        "is_essential": true
+      }
+    ],
+    "should_build": [],
+    "could_build": [],
+    "explicitly_deferred": ["Multi-user collaboration", "Payment billing"],
+    "must_work_live": ["End-to-end rule evaluation producing exact reproducible findings"],
+    "acceptable_mocks": ["Sample evaluation fixtures with clearly labelled mock annotations"],
+    "unacceptable_mocks": ["Faked hardcoded results screens"]
+  },
+  "implementation_roadmap": [
+    {
+      "id": "ms-1",
+      "name": "Phase 1: Domain Models & Rule Schemas",
+      "phase": "Foundation",
+      "objective": "Establish strict domain contracts and database migrations.",
+      "tasks": ["Define domain entities", "Author SQL migrations with RLS"],
+      "dependencies": ["Opportunity requirements specification"],
+      "deliverables": ["Working database schema", "Tested domain models"],
+      "acceptance_criteria": ["Database migrations apply cleanly with 0 errors"],
+      "estimated_effort_range": "4-6 hours (estimated)",
+      "risks": ["Unclear organizer rule definitions requiring schema rework."],
+      "verification_method": "Automated database migration and test runner suite."
+    }
+  ],
+  "risk_register": [
+    {
+      "category": "Timeline & Execution",
+      "description": "Scope creep could compromise final submission readiness.",
+      "severity": "HIGH",
+      "likelihood": "MEDIUM",
+      "mitigation": "Strictly adhere to Must-Build MVP features.",
+      "validation_action": "Conduct mid-point review against Phase 2 milestones."
+    }
+  ],
+  "demo_and_submission": {
+    "demo_narrative": "1. Hook (0:00-0:30) -> 2. Live Solution (0:30-1:45) -> 3. Architecture (1:45-2:30) -> 4. Conclusion (2:30-3:00)",
+    "key_journey": "Artifact input -> Rule evaluation -> Audit report",
+    "must_work_live": ["End-to-end execution of primary workflow"],
+    "sample_data_features": ["Sample evaluation fixtures"],
+    "evidence_to_collect": ["Screenshots", "Terminal test logs", "Lighthouse audit"],
+    "required_artifacts": ["Public GitHub repository", "Live deployment URL", "2-3 minute demo video"],
+    "submission_checklist": [
+      {
+        "item_key": "chk_repo",
+        "label": "Public Repository Link",
+        "is_mandatory": true,
+        "source_rule_id": null,
+        "verification_guidance": "Ensure repository is set to Public with clean commit history."
+      }
+    ]
+  },
+  "traceability_matrix": [
+    {
+      "rule_id": "r1111111-1111-4111-8111-111111111111",
+      "category": "skill_technology",
+      "requirement_description": "Must demonstrate Rust programming proficiency",
+      "proposed_feature": "Rule-Based Verification Pipeline",
+      "source_or_evidence_reference": "Source: Official Guidelines (https://systemsinnovation.dev/rules)",
+      "coverage_status": "ADDRESSED",
+      "notes": "Fully incorporated into MVP core feature."
+    }
+  ],
+  "generation_notes": "Strategy generated via HackForge deterministic rules engine using verified opportunity records.",
+  "calculated_at": "2026-11-29T11:45:00Z"
+}
+```
+
+#### `GET /api/v1/opportunities/{id}/strategy`
+- **Auth:** Authenticated User
+- **Description:** Retrieves the latest stored project strategy for the authenticated user on this opportunity.
+- **Response `200 OK`:** OpportunityStrategy object as above.
+- **Response `404 Not Found`:** No strategy generated yet.
+
+#### `GET /api/v1/strategies/{id}`
+- **Auth:** Authenticated User
+- **Description:** Retrieves a specific strategy run by its UUID for the authenticated user.
+- **Response `200 OK`:** OpportunityStrategy object.
+- **Response `404 Not Found`:** Strategy run not found or access denied.
+
+- **Response `200 OK`:** Array of `OpportunityMatchScore` objects.
+
