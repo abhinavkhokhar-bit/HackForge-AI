@@ -779,7 +779,7 @@ Protected endpoints require a valid Supabase JWT in the `Authorization: Bearer <
 
 #### `POST /api/v1/opportunities/{id}/execution-plans`
 - **Auth:** Authenticated User (Bearer JWT)
-- **Description:** Creates or initializes an execution plan for the opportunity. Optionally seeds milestones and tasks from an existing strategy run.
+- **Description:** Idempotently creates or initializes an execution plan for the opportunity. If a plan already exists for `(user, opportunity)`, returns the existing plan without resetting progress or overwriting user changes (`200 OK`). If `selected_concept_id` is supplied, validates that it exists in the user's strategy run for that opportunity. Optionally seeds milestones and tasks from an existing strategy run on initial creation.
 - **Request Body:**
 ```json
 {
@@ -791,7 +791,9 @@ Protected endpoints require a valid Supabase JWT in the `Authorization: Bearer <
   "initialize_from_strategy": true
 }
 ```
-- **Response `201 Created`:** Complete `ExecutionPlanDetail` with plan, grouped milestones, tasks, and deterministic progress.
+- **Response `201 Created`:** Complete `ExecutionPlanDetail` on initial creation with plan, grouped milestones, tasks, and deterministic progress.
+- **Response `200 OK`:** Complete `ExecutionPlanDetail` returned idempotently if plan already existed.
+- **Response `400 Bad Request`:** Validation failure (e.g. invalid date order, empty title, or `selected_concept_id` not found in associated strategy run).
 
 #### `GET /api/v1/opportunities/{id}/execution-plan`
 - **Auth:** Authenticated User

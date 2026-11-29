@@ -957,7 +957,41 @@ Added via forward-only migration `apps/api/migrations/20261129000002_execution_w
 - **`execution_plans`**: Enforces `user_id = public.current_user_id()` with backend identity scoping and `public.is_admin_transaction()` bypass.
 - **`execution_milestones`**: Scoped via parent plan ownership: `EXISTS (SELECT 1 FROM public.execution_plans p WHERE p.id = execution_milestones.execution_plan_id AND p.user_id = public.current_user_id())`.
 - **`execution_tasks`**: Scoped via parent plan ownership: `EXISTS (SELECT 1 FROM public.execution_plans p WHERE p.id = execution_tasks.execution_plan_id AND p.user_id = public.current_user_id())`.
-- Tested in `apps/api/tests/execution_security_verify.sql` with 14 assertions covering check constraints, cascades, and cross-tenant isolation.
+- Tested in `apps/api/tests/execution_security_verify.sql` with 17 assertions covering check constraints, cascades, cross-tenant isolation, and composite referential integrity.
+
+### 7.8 Execution Workspace Referential Integrity Hardening (Prompt 11 Release Audit)
+
+Added via forward-only migration `apps/api/migrations/20261129000003_execution_workspace_integrity.sql`:
+
+#### 1. Cross-Plan Milestone Association Prevention
+- Previously, `execution_tasks` had a simple single-column foreign key `milestone_id REFERENCES execution_milestones(id)`. This permitted a task belonging to `Plan A` to reference a milestone belonging to `Plan B`.
+- **Hardenings Applied:**
+  - Added unique composite constraint `uq_execution_milestones_id_plan UNIQUE (id, execution_plan_id)` on `public.execution_milestones`.
+  - Replaced simple FK on `execution_tasks` with composite foreign key:
+    ```sql
+    ALTER TABLE public.execution_tasks
+        ADD CONSTRAINT fk_execution_tasks_milestone_plan
+        FOREIGN KEY (milestone_id, execution_plan_id)
+        REFERENCES public.execution_milestones (id, execution_plan_id)
+        ON DELETE SET NULL;
+    ```
+  - Standard PostgreSQL semantics: when `milestone_id IS NULL`, the task is unassigned. When `milestone_id` is non-null, both `milestone_id` and `execution_plan_id` must match the parent milestone, guaranteeing at the database level that tasks cannot belong to milestones of a different plan.
+
+#### 2. Cross-Tenant / Cross-Opportunity Strategy Run Association Prevention
+- Previously, `execution_plans` had a single-column foreign key `strategy_run_id REFERENCES strategy_runs(id)`.
+- **Hardenings Applied:**
+  - Added unique composite constraint `uq_strategy_runs_id_user_opp UNIQUE (id, user_id, opportunity_id)` on `public.strategy_runs`.
+  - Replaced simple FK on `execution_plans` with composite foreign key:
+    ```sql
+    ALTER TABLE public.execution_plans
+        ADD CONSTRAINT fk_execution_plans_strategy_user_opp
+        FOREIGN KEY (strategy_run_id, user_id, opportunity_id)
+        REFERENCES public.strategy_runs (id, user_id, opportunity_id)
+        ON DELETE SET NULL;
+    ```
+  - Strictly prevents linking an execution plan to a strategy run belonging to another user or another opportunity.
+- Verified via Assertions 15, 16, and 17 in `apps/api/tests/execution_security_verify.sql`.
+
 
 
 

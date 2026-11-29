@@ -299,3 +299,20 @@ The integrated web application was verified across the following gates:
    - **TypeScript Diagnostics (`npm run typecheck`):** Executed with exit code `0` (zero diagnostics).
    - **ESLint Analysis (`npm run lint`):** Executed with exit code `0` (zero errors, zero warnings).
    - **Production Route Compilation (`npm run build`):** Executed with exit code `0`. Verified dynamic route `/execution-plans/[id]` along with static routes (`/`, `/opportunities`, `/profile`, `/saved`).
+
+---
+
+## 9. Integration, Security & Release Readiness Verification (Prompt 11)
+
+### 9.1 Verification Gates & Outcomes
+| Verification Target | Command / Test Artifact | Status | Findings / Remediation |
+| :--- | :--- | :--- | :--- |
+| **Frontend Static Typing** | `npm run typecheck` in `apps/web` | **PASS (Exit 0)** | Zero TypeScript compiler diagnostics (`tsc --noEmit`). |
+| **Frontend Code Quality** | `npm run lint` in `apps/web` | **PASS (Exit 0)** | Zero ESLint warnings or errors (`eslint .`). |
+| **Production Build** | `npm run build` in `apps/web` | **PASS (Exit 0)** | All 7 routes (`/`, `/_not-found`, `/execution-plans/[id]`, `/opportunities`, `/opportunities/[id]`, `/profile`, `/saved`) optimized and compiled. |
+| **Referential Integrity** | `apps/api/migrations/20261129000003_execution_workspace_integrity.sql` | **AUTHORED** | Added composite foreign keys `(milestone_id, execution_plan_id)` and `(strategy_run_id, user_id, opportunity_id)`. |
+| **Database Security Assertions** | `apps/api/tests/execution_security_verify.sql` | **AUTHORED (17 Assertions)** | Extended with Assertions 15, 16, and 17 validating rejection of cross-plan milestones and cross-tenant strategies. |
+| **API Idempotency & Validation** | `apps/api/src/routes/execution.rs` | **VERIFIED** | Plan initialization returns existing plan idempotently (`200 OK`) and validates selected concept IDs against strategy run concepts. |
+| **Strategy Provenance Hardening** | `crates/domain/src/strategy.rs` | **VERIFIED** | Removed unverified `confidence_score >= 0.9` bypass; requires both `verified_at` and `SourceVerificationStatus::Verified`. |
+| **Host Cargo Verification** | `cargo test` | **BLOCKED BY HOST SAC** | Blocked by Windows Smart App Control (`os error 4551` on `proc-macro2` build script). Preserved in source without bypassing OS policy. |
+

@@ -15,7 +15,10 @@
 
 use crate::eligibility::{AssessmentStatus, EligibilityRule};
 use crate::matching::{MatchConfidence, MatchEligibilityContext, OpportunityMatchScore};
-use crate::opportunity::{Opportunity, OpportunityCategory, OpportunityFormat, OpportunitySource, RequirementEvidence};
+use crate::opportunity::{
+    Opportunity, OpportunityCategory, OpportunityFormat, OpportunitySource, RequirementEvidence,
+    SourceVerificationStatus,
+};
 use crate::profile::UserProfile;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -436,7 +439,9 @@ fn synthesize_opportunity_understanding(
             .and_then(|e| sources.iter().find(|s| s.id == e.source_id))
             .or_else(|| sources.first());
 
-        let provenance = if opp.verified_at.is_some() || opp.confidence_score >= 0.9 {
+        let provenance = if opp.verified_at.is_some()
+            && matching_src.map_or(false, |s| s.verification_status == SourceVerificationStatus::Verified)
+        {
             InformationProvenance::VerifiedOrganizer
         } else if matching_src.is_some() {
             InformationProvenance::OrganizerProvidedUnverified

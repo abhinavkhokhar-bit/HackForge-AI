@@ -233,8 +233,58 @@ BEGIN
     END IF;
     RAISE NOTICE 'ASSERTION 14 PASSED: Plan deletion cleanly cascaded to milestones and tasks';
 
-    -- Cleanup
+    -- Cleanup Plan B
     DELETE FROM public.execution_plans WHERE id = v_plan_b;
 
-    RAISE NOTICE '=== ALL 14 EXECUTION WORKSPACE SECURITY & RLS ASSERTIONS PASSED ===';
+    -- -------------------------------------------------------------------------
+    -- 6. Critical Integrity Invariants (Prompt 11 Audit Hardening)
+    -- -------------------------------------------------------------------------
+
+    -- 6.1 Cross-plan milestone attachment must be rejected by composite foreign key
+    DECLARE
+        v_plan_c UUID := gen_random_uuid();
+        v_plan_d UUID := gen_random_uuid();
+        v_ms_d UUID := gen_random_uuid();
+        v_strat_b UUID := gen_random_uuid();
+    BEGIN
+        -- Create Plan C and Plan D for User A
+        INSERT INTO public.execution_plans (id, user_id, opportunity_id, title)
+            VALUES (v_plan_c, v_user_a, v_opp_a, 'Plan C');
+        INSERT INTO public.execution_plans (id, user_id, opportunity_id, title)
+            VALUES (v_plan_d, v_user_a, v_opp_b, 'Plan D');
+
+        -- Create Milestone on Plan D
+        INSERT INTO public.execution_milestones (id, execution_plan_id, title)
+            VALUES (v_ms_d, v_plan_d, 'Milestone on Plan D');
+
+        -- Attempt to create a task on Plan C referencing Milestone on Plan D
+        BEGIN
+            INSERT INTO public.execution_tasks (execution_plan_id, milestone_id, title)
+                VALUES (v_plan_c, v_ms_d, 'Malicious Cross-Plan Task');
+            RAISE EXCEPTION 'COMPOSITE FK VIOLATION FAILED: Cross-plan milestone attachment was accepted!';
+        EXCEPTION WHEN foreign_key_violation THEN
+            RAISE NOTICE 'ASSERTION 15 PASSED: Cross-plan milestone attachment rejected by composite foreign key';
+        END;
+
+        -- 6.2 Cross-tenant strategy attachment must be rejected by composite foreign key
+        -- Insert a strategy run for User B on Opp B
+        INSERT INTO public.strategy_runs (id, user_id, opportunity_id, generation_mode, payload)
+            VALUES (v_strat_b, v_user_b, v_opp_b, 'DETERMINISTIC', '{"title": "User B Strat"}'::jsonb)
+        ON CONFLICT (user_id, opportunity_id) DO NOTHING;
+
+        -- Attempt to attach User B strategy run to User A plan
+        BEGIN
+            UPDATE public.execution_plans SET strategy_run_id = v_strat_b WHERE id = v_plan_c;
+            RAISE EXCEPTION 'COMPOSITE FK VIOLATION FAILED: Cross-tenant strategy association was accepted!';
+        EXCEPTION WHEN foreign_key_violation THEN
+            RAISE NOTICE 'ASSERTION 16 PASSED: Cross-tenant strategy association rejected by composite foreign key';
+        END;
+
+        -- 6.3 Cleanup audit test records
+        DELETE FROM public.execution_plans WHERE id IN (v_plan_c, v_plan_d);
+        DELETE FROM public.strategy_runs WHERE id = v_strat_b;
+        RAISE NOTICE 'ASSERTION 17 PASSED: Audit test records cleaned up successfully';
+    END;
+
+    RAISE NOTICE '=== ALL 17 EXECUTION WORKSPACE SECURITY & RLS ASSERTIONS PASSED ===';
 END $$;

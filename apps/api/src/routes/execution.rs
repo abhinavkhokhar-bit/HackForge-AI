@@ -47,6 +47,20 @@ pub async fn create_or_initialize_plan(
         .map_err(ApiError::Database)?
         .ok_or_else(|| ApiError::NotFound("Opportunity not found".to_string()))?;
 
+    // Check if an existing plan already exists for this (user, opportunity).
+    // If so, return it idempotently without resetting progress or overwriting user changes.
+    if let Some(existing_plan) = execution_repo::get_plan_by_opportunity_id(&mut tx, user.id, opportunity.id)
+        .await
+        .map_err(ApiError::Database)?
+    {
+        let detail = execution_repo::get_plan_detail(&mut tx, user.id, existing_plan.id)
+            .await
+            .map_err(ApiError::Database)?
+            .ok_or_else(|| ApiError::Internal("Failed to load existing plan detail".into()))?;
+        tx.commit().await.map_err(ApiError::Database)?;
+        return Ok((StatusCode::OK, Json(detail)).into_response());
+    }
+
     let now = Utc::now();
     let plan_id = Uuid::new_v4();
 
@@ -54,6 +68,17 @@ pub async fn create_or_initialize_plan(
     let existing_strategy = strategy_repo::get_strategy_run(&mut tx, user.id, opportunity.id)
         .await
         .map_err(ApiError::Database)?;
+
+    // Validate selected concept belongs to the existing strategy run if specified
+    if let Some(ref concept_id) = payload.selected_concept_id {
+        if let Some(ref strat) = existing_strategy {
+            if !strat.concepts.iter().any(|c| &c.id == concept_id) {
+                return Err(ApiError::Validation(format!(
+                    "Selected concept ID '{concept_id}' does not exist in the strategy run for this opportunity."
+                )));
+            }
+        }
+    }
 
     let strategy_run_id = existing_strategy.as_ref().map(|s| s.id);
     let selected_concept = payload
@@ -111,7 +136,7 @@ pub async fn create_or_initialize_plan(
 
     tx.commit().await.map_err(ApiError::Database)?;
 
-    Ok((StatusCode::CREATED, Json(detail)))
+    Ok((StatusCode::CREATED, Json(detail)).into_response())
 }
 
 /// `GET /api/v1/opportunities/:id/execution-plan`

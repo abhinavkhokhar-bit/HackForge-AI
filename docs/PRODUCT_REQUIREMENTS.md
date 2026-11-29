@@ -182,3 +182,21 @@ $$\text{Opportunity} \longrightarrow \text{Strategy} \longrightarrow \text{Execu
   - Percentages are computed as $\text{round}((\text{completed} / \text{total}) \times 100, 1)$.
 - **Compliance Separation Invariant**: The UI and domain models maintain an explicit distinction between competitor sprint progress and verified organizer compliance. Completing a task does NOT automatically guarantee compliance with competition rules.
 - **Advisory Warnings**: Execution plans generated without an active strategy run or for opportunities with provisional/ineligible status carry explicit non-actionable or provisional warnings.
+
+---
+
+## 7. Integration, Security & Release Readiness Audit (Prompt 11)
+
+### 7.1 Cross-Module Invariant Hardening
+1. **Multi-Tenant Referential Integrity**:
+   - Replaced single-column milestone and strategy foreign keys with composite constraints `(milestone_id, execution_plan_id)` and `(strategy_run_id, user_id, opportunity_id)`.
+   - Prevents cross-plan milestone association and cross-tenant/cross-opportunity strategy run hijacking at the database engine level.
+2. **Execution Plan Idempotency**:
+   - `POST /api/v1/opportunities/:id/execution-plans` returns `200 OK` with the existing `ExecutionPlanDetail` if a plan already exists, preventing accidental overwrites of competitor sprint progress or status resets.
+   - Enforces concept validation: selected concepts must exist in the associated strategy run.
+3. **Truthful Strategy Provenance**:
+   - Eliminated artificial `confidence_score >= 0.9` shortcut that previously granted `VERIFIED_ORGANIZER` status.
+   - Enforces strict verification gate: `VERIFIED_ORGANIZER` requires both `opportunity.verified_at` and `source.verification_status == Verified`.
+4. **Zero-Defect Quality Gates**:
+   - Next.js production build (`npm run build`), TypeScript compiler (`tsc --noEmit`), and ESLint (`npm run lint`) pass with 0 errors and 0 warnings across all 7 routes.
+
