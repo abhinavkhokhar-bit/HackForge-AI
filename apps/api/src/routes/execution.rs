@@ -47,6 +47,18 @@ pub async fn create_or_initialize_plan(
         .map_err(ApiError::Database)?
         .ok_or_else(|| ApiError::NotFound("Opportunity not found".to_string()))?;
 
+    // Check if an existing strategy run exists to link and optionally seed from
+    let existing_strategy = strategy_repo::get_strategy_run(&mut tx, user.id, opportunity.id)
+        .await
+        .map_err(ApiError::Database)?;
+
+    // Validate selected concept belongs to the existing strategy run if specified.
+    // Executed before idempotent return so invalid requests are never masked by an existing plan.
+    validate_selected_concept_id(
+        payload.selected_concept_id.as_deref(),
+        existing_strategy.as_ref(),
+    )?;
+
     // Check if an existing plan already exists for this (user, opportunity).
     // If so, return it idempotently without resetting progress or overwriting user changes.
     if let Some(existing_plan) = execution_repo::get_plan_by_opportunity_id(&mut tx, user.id, opportunity.id)
@@ -63,22 +75,6 @@ pub async fn create_or_initialize_plan(
 
     let now = Utc::now();
     let plan_id = Uuid::new_v4();
-
-    // Check if an existing strategy run exists to link and optionally seed from
-    let existing_strategy = strategy_repo::get_strategy_run(&mut tx, user.id, opportunity.id)
-        .await
-        .map_err(ApiError::Database)?;
-
-    // Validate selected concept belongs to the existing strategy run if specified
-    if let Some(ref concept_id) = payload.selected_concept_id {
-        if let Some(ref strat) = existing_strategy {
-            if !strat.concepts.iter().any(|c| &c.id == concept_id) {
-                return Err(ApiError::Validation(format!(
-                    "Selected concept ID '{concept_id}' does not exist in the strategy run for this opportunity."
-                )));
-            }
-        }
-    }
 
     let strategy_run_id = existing_strategy.as_ref().map(|s| s.id);
     let selected_concept = payload
@@ -514,4 +510,157 @@ pub async fn get_plan_progress(
     tx.commit().await.map_err(ApiError::Database)?;
 
     Ok(Json(progress))
+}
+
+/// Validates that a caller-supplied `selected_concept_id` belongs to the
+/// existing `OpportunityStrategy` for the target `(user, opportunity)`.
+///
+/// - `None` is always permitted (falls back to `recommended_concept_id` if a strategy exists,
+///   or `None` for a standalone manual plan).
+/// - `Some(id)` requires `existing_strategy` to be `Some` and contain a concept with `c.id == id`.
+pub(crate) fn validate_selected_concept_id(
+    selected_concept_id: Option<&str>,
+    existing_strategy: Option<&domain::strategy::OpportunityStrategy>,
+) -> Result<(), ApiError> {
+    let Some(concept_id) = selected_concept_id else {
+        return Ok(());
+    };
+
+    match existing_strategy {
+        Some(strat) => {
+            if strat.concepts.iter().any(|c| c.id == concept_id) {
+                Ok(())
+            } else {
+                Err(ApiError::Validation(format!(
+                    "Selected concept ID '{concept_id}' does not exist in the strategy run for this opportunity."
+                )))
+            }
+        }
+        None => Err(ApiError::Validation(
+            "Cannot specify selected_concept_id without an existing strategy run for this opportunity."
+                .to_string(),
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_selected_concept_id;
+    use chrono::Utc;
+    use domain::matching::MatchEligibilityContext;
+    use domain::strategy::{
+        DemoSubmissionStrategy, GenerationMode, MvpDefinition, OpportunityStrategy,
+        OpportunityUnderstanding, ProjectConcept, TechnicalArchitecture,
+    };
+    use uuid::Uuid;
+
+    fn make_strategy(concept_ids: &[&str]) -> OpportunityStrategy {
+        let concepts = concept_ids
+            .iter()
+            .map(|id| ProjectConcept {
+                id: (*id).to_string(),
+                name: format!("Concept {id}"),
+                pitch: "Pitch".to_string(),
+                problem_statement: "Problem".to_string(),
+                target_user: "Developer".to_string(),
+                proposed_solution: "Solution".to_string(),
+                core_workflow: vec![],
+                fit_rationale: "Fit".to_string(),
+                differentiator: "Diff".to_string(),
+                technical_challenge: "Challenge".to_string(),
+                feasibility_assessment: "Feasible".to_string(),
+                addressed_requirements: vec![],
+                validation_assumptions: vec![],
+            })
+            .collect();
+
+        OpportunityStrategy {
+            id: Uuid::new_v4(),
+            user_id: Uuid::new_v4(),
+            opportunity_id: Uuid::new_v4(),
+            generation_mode: GenerationMode::Deterministic,
+            algorithm_version: "1.0.0".to_string(),
+            is_actionable: true,
+            eligibility_context: MatchEligibilityContext::Eligible,
+            matching_score: Some(80),
+            matching_confidence: None,
+            advisory_warnings: vec![],
+            opportunity_understanding: OpportunityUnderstanding {
+                title: "Opp".to_string(),
+                category: "hackathon".to_string(),
+                organizer: "Org".to_string(),
+                core_challenge: "Core".to_string(),
+                deliverables: vec![],
+                explicit_technologies: vec![],
+                eligibility_constraints: vec![],
+                submission_requirements: vec![],
+                judging_criteria: vec![],
+                deadlines: vec![],
+                extracted_requirements: vec![],
+            },
+            concepts,
+            recommended_concept_id: concept_ids.first().copied().unwrap_or_default().to_string(),
+            differentiation: vec![],
+            technical_architecture: TechnicalArchitecture {
+                overview: "Overview".to_string(),
+                components: vec![],
+                data_flow: vec![],
+                modules: vec![],
+                security_considerations: vec![],
+                deployment_considerations: vec![],
+            },
+            mvp_definition: MvpDefinition {
+                core_journey: "Journey".to_string(),
+                must_build: vec![],
+                should_build: vec![],
+                could_build: vec![],
+                explicitly_deferred: vec![],
+                must_work_live: vec![],
+                acceptable_mocks: vec![],
+                unacceptable_mocks: vec![],
+            },
+            implementation_roadmap: vec![],
+            risk_register: vec![],
+            demo_and_submission: DemoSubmissionStrategy {
+                demo_narrative: "Demo".to_string(),
+                key_journey: "Journey".to_string(),
+                must_work_live: vec![],
+                sample_data_features: vec![],
+                evidence_to_collect: vec![],
+                required_artifacts: vec![],
+                submission_checklist: vec![],
+            },
+            traceability_matrix: vec![],
+            generation_notes: String::new(),
+            calculated_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn accepts_valid_concept_in_strategy_run() {
+        let strat = make_strategy(&["concept-1", "concept-2"]);
+        assert!(validate_selected_concept_id(Some("concept-2"), Some(&strat)).is_ok());
+    }
+
+    #[test]
+    fn rejects_unknown_or_cross_opportunity_concept() {
+        let strat = make_strategy(&["concept-1", "concept-2"]);
+        let err = validate_selected_concept_id(Some("concept-from-other-opp"), Some(&strat))
+            .expect_err("unknown concept must be rejected");
+        assert!(err.to_string().contains("does not exist"));
+    }
+
+    #[test]
+    fn rejects_selected_concept_without_strategy_run() {
+        let err = validate_selected_concept_id(Some("concept-1"), None)
+            .expect_err("selected concept without strategy run must be rejected");
+        assert!(err.to_string().contains("without an existing strategy run"));
+    }
+
+    #[test]
+    fn accepts_none_selected_concept_with_or_without_strategy() {
+        let strat = make_strategy(&["concept-1"]);
+        assert!(validate_selected_concept_id(None, Some(&strat)).is_ok());
+        assert!(validate_selected_concept_id(None, None).is_ok());
+    }
 }

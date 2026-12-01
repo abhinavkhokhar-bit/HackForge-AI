@@ -424,6 +424,49 @@ pub fn generate_deterministic_strategy(
 // Internal Synthesis Helpers
 // -----------------------------------------------------------------------------
 
+/// Classifies the provenance of an individual requirement claim.
+///
+/// A claim receives `VerifiedOrganizer` ONLY when:
+/// 1. The opportunity has a `verified_at` timestamp, AND
+/// 2. Requirement-level `RequirementEvidence` explicitly links this `rule_id`
+///    to an `OpportunitySource` (never falling back to an unrelated source), AND
+/// 3. That specific linked source has `SourceVerificationStatus::Verified`.
+///
+/// If evidence links the rule to a non-verified source (or `opp.verified_at` is `None`),
+/// provenance is `OrganizerProvidedUnverified`.
+/// If no requirement-level evidence links the rule to a source, provenance is
+/// `CuratedInterpretation` (conservative fallback; never infers organizer verification
+/// from unrelated sources or high confidence scores).
+pub fn classify_claim_provenance(
+    opp: &Opportunity,
+    rule_id: Uuid,
+    sources: &[OpportunitySource],
+    evidence: &[RequirementEvidence],
+) -> (Option<Uuid>, Option<Uuid>, InformationProvenance, Option<String>) {
+    let matching_ev = evidence
+        .iter()
+        .find(|e| e.eligibility_rule_id == Some(rule_id));
+    let linked_src = matching_ev.and_then(|e| sources.iter().find(|s| s.id == e.source_id));
+
+    let provenance = match linked_src {
+        Some(src)
+            if opp.verified_at.is_some()
+                && src.verification_status == SourceVerificationStatus::Verified =>
+        {
+            InformationProvenance::VerifiedOrganizer
+        }
+        Some(_) => InformationProvenance::OrganizerProvidedUnverified,
+        None => InformationProvenance::CuratedInterpretation,
+    };
+
+    (
+        matching_ev.map(|e| e.id),
+        linked_src.map(|s| s.id),
+        provenance,
+        linked_src.map(|s| s.canonical_url.clone()),
+    )
+}
+
 fn synthesize_opportunity_understanding(
     opp: &Opportunity,
     rules: &[EligibilityRule],
@@ -432,31 +475,19 @@ fn synthesize_opportunity_understanding(
 ) -> OpportunityUnderstanding {
     let mut claims = Vec::new();
 
-    // Map explicit rules
+    // Map explicit rules using strict requirement-level evidence linking
     for rule in rules {
-        let matching_ev = evidence.iter().find(|e| e.rule_id == rule.id);
-        let matching_src = matching_ev
-            .and_then(|e| sources.iter().find(|s| s.id == e.source_id))
-            .or_else(|| sources.first());
-
-        let provenance = if opp.verified_at.is_some()
-            && matching_src.map_or(false, |s| s.verification_status == SourceVerificationStatus::Verified)
-        {
-            InformationProvenance::VerifiedOrganizer
-        } else if matching_src.is_some() {
-            InformationProvenance::OrganizerProvidedUnverified
-        } else {
-            InformationProvenance::CuratedInterpretation
-        };
+        let (evidence_id, source_id, provenance, source_url) =
+            classify_claim_provenance(opp, rule.id, sources, evidence);
 
         claims.push(OpportunityRequirementClaim {
             rule_id: Some(rule.id),
-            evidence_id: matching_ev.map(|e| e.id),
-            source_id: matching_src.map(|s| s.id),
+            evidence_id,
+            source_id,
             category: rule.rule_category.as_str().to_string(),
             statement: rule.description.clone(),
             provenance,
-            source_url: matching_src.map(|s| s.source_url.clone()),
+            source_url,
         });
     }
 
@@ -1050,17 +1081,22 @@ fn synthesize_traceability(
     let mut matrix = Vec::new();
 
     for rule in rules {
-        let matching_ev = evidence.iter().find(|e| e.rule_id == rule.id);
-        let matching_src = matching_ev
-            .and_then(|e| sources.iter().find(|s| s.id == e.source_id))
-            .or_else(|| sources.first());
+        let matching_ev = evidence
+            .iter()
+            .find(|e| e.eligibility_rule_id == Some(rule.id));
+        let matching_src = matching_ev.and_then(|e| sources.iter().find(|s| s.id == e.source_id));
 
-        let ref_str = if let Some(e) = matching_ev {
-            format!("Evidence #{}: {}", e.id.to_string()[..8].to_string(), e.excerpt_text)
-        } else if let Some(s) = matching_src {
-            format!("Source: {} ({})", s.source_name, s.source_url)
+        let ref_str = if let (Some(e), Some(s)) = (matching_ev, matching_src) {
+            format!(
+                "Evidence #{} ({}): {}",
+                &e.id.to_string()[..8],
+                s.source_title,
+                e.verbatim_text
+            )
+        } else if let Some(e) = matching_ev {
+            format!("Evidence #{}: {}", &e.id.to_string()[..8], e.verbatim_text)
         } else {
-            "Organizer Published Rule".to_string()
+            "Curated Interpretation (No Direct Requirement Evidence)".to_string()
         };
 
         // Determine if an MVP feature addresses this rule
@@ -1102,4 +1138,167 @@ fn synthesize_traceability(
     }
 
     matrix
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::opportunity::{
+        OpportunityCategory, OpportunityStatus, SourceType,
+    };
+
+    fn base_opportunity(verified_at: Option<DateTime<Utc>>, confidence_score: f64) -> Opportunity {
+        let now = Utc::now();
+        Opportunity {
+            id: Uuid::new_v4(),
+            slug: "test-hackathon".to_string(),
+            title: "Test Hackathon".to_string(),
+            organization_name: "Test Org".to_string(),
+            short_description: "Short desc".to_string(),
+            full_description: "Full desc".to_string(),
+            format: OpportunityFormat::Online,
+            category: OpportunityCategory::Hackathon,
+            website_url: Some("https://example.com".to_string()),
+            application_url: Some("https://example.com/apply".to_string()),
+            location_city: None,
+            location_country_code: None,
+            total_prize_pool_usd: 10000.0,
+            registration_start_at: now,
+            submission_deadline_at: now,
+            event_start_at: now,
+            event_end_at: now,
+            is_featured: false,
+            status: OpportunityStatus::Published,
+            verified_at,
+            verified_by: verified_at.map(|_| "curator".to_string()),
+            confidence_score,
+            technologies: vec!["Rust".to_string()],
+            timezone: "UTC".to_string(),
+            published_at: Some(now),
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    fn make_source(opp_id: Uuid, status: SourceVerificationStatus) -> OpportunitySource {
+        let now = Utc::now();
+        OpportunitySource {
+            id: Uuid::new_v4(),
+            opportunity_id: opp_id,
+            source_type: SourceType::OfficialRules,
+            canonical_url: "https://example.com/rules".to_string(),
+            source_title: "Official Rules".to_string(),
+            source_publisher: Some("Test Org".to_string()),
+            retrieved_at: now,
+            verification_status: status,
+            notes: None,
+            created_at: now,
+        }
+    }
+
+    fn make_evidence(
+        opp_id: Uuid,
+        rule_id: Option<Uuid>,
+        source_id: Uuid,
+    ) -> RequirementEvidence {
+        let now = Utc::now();
+        RequirementEvidence {
+            id: Uuid::new_v4(),
+            eligibility_rule_id: rule_id,
+            source_id,
+            opportunity_id: Some(opp_id),
+            verbatim_text: "Participants must be 18 or older.".to_string(),
+            section_reference: Some("Section 2.1".to_string()),
+            confidence_level: "high".to_string(),
+            verified_at: now,
+            created_at: now,
+        }
+    }
+
+    #[test]
+    fn provenance_verified_organizer_source_attached_to_relevant_requirement() {
+        let now = Utc::now();
+        let opp = base_opportunity(Some(now), 0.95);
+        let rule_id = Uuid::new_v4();
+        let src = make_source(opp.id, SourceVerificationStatus::Verified);
+        let ev = make_evidence(opp.id, Some(rule_id), src.id);
+
+        let (ev_id, src_id, prov, url) =
+            classify_claim_provenance(&opp, rule_id, &[src.clone()], &[ev.clone()]);
+
+        assert_eq!(ev_id, Some(ev.id));
+        assert_eq!(src_id, Some(src.id));
+        assert_eq!(prov, InformationProvenance::VerifiedOrganizer);
+        assert_eq!(url, Some(src.canonical_url));
+    }
+
+    #[test]
+    fn provenance_verified_source_on_unrelated_requirement_does_not_verify_claim() {
+        let now = Utc::now();
+        let opp = base_opportunity(Some(now), 0.99);
+        let target_rule_id = Uuid::new_v4();
+        let other_rule_id = Uuid::new_v4();
+        let src = make_source(opp.id, SourceVerificationStatus::Verified);
+        let ev_for_other_rule = make_evidence(opp.id, Some(other_rule_id), src.id);
+
+        let (ev_id, src_id, prov, url) =
+            classify_claim_provenance(&opp, target_rule_id, &[src], &[ev_for_other_rule]);
+
+        assert_eq!(ev_id, None);
+        assert_eq!(src_id, None);
+        assert_eq!(prov, InformationProvenance::CuratedInterpretation);
+        assert_eq!(url, None);
+    }
+
+    #[test]
+    fn provenance_unverified_source_returns_organizer_provided_unverified() {
+        let now = Utc::now();
+        let opp = base_opportunity(Some(now), 0.95);
+        let rule_id = Uuid::new_v4();
+        let src = make_source(opp.id, SourceVerificationStatus::Unconfirmed);
+        let ev = make_evidence(opp.id, Some(rule_id), src.id);
+
+        let (_, _, prov, _) = classify_claim_provenance(&opp, rule_id, &[src], &[ev]);
+
+        assert_eq!(prov, InformationProvenance::OrganizerProvidedUnverified);
+    }
+
+    #[test]
+    fn provenance_missing_source_returns_curated_interpretation() {
+        let now = Utc::now();
+        let opp = base_opportunity(Some(now), 0.95);
+        let rule_id = Uuid::new_v4();
+        let missing_src_id = Uuid::new_v4();
+        let ev = make_evidence(opp.id, Some(rule_id), missing_src_id);
+
+        let (ev_id, src_id, prov, url) = classify_claim_provenance(&opp, rule_id, &[], &[ev.clone()]);
+
+        assert_eq!(ev_id, Some(ev.id));
+        assert_eq!(src_id, None);
+        assert_eq!(prov, InformationProvenance::CuratedInterpretation);
+        assert_eq!(url, None);
+    }
+
+    #[test]
+    fn provenance_missing_verification_timestamp_cannot_be_verified_organizer() {
+        let opp = base_opportunity(None, 0.99);
+        let rule_id = Uuid::new_v4();
+        let src = make_source(opp.id, SourceVerificationStatus::Verified);
+        let ev = make_evidence(opp.id, Some(rule_id), src.id);
+
+        let (_, _, prov, _) = classify_claim_provenance(&opp, rule_id, &[src], &[ev]);
+
+        assert_eq!(prov, InformationProvenance::OrganizerProvidedUnverified);
+    }
+
+    #[test]
+    fn provenance_high_confidence_without_verified_source_is_never_verified_organizer() {
+        let now = Utc::now();
+        let opp = base_opportunity(Some(now), 1.0);
+        let rule_id = Uuid::new_v4();
+
+        let (_, _, prov, _) = classify_claim_provenance(&opp, rule_id, &[], &[]);
+
+        assert_eq!(prov, InformationProvenance::CuratedInterpretation);
+    }
 }

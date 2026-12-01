@@ -990,7 +990,30 @@ Added via forward-only migration `apps/api/migrations/20261129000003_execution_w
         ON DELETE SET NULL;
     ```
   - Strictly prevents linking an execution plan to a strategy run belonging to another user or another opportunity.
-- Verified via Assertions 15, 16, and 17 in `apps/api/tests/execution_security_verify.sql`.
+- Tested in `apps/api/tests/execution_security_verify.sql` with 20 executed assertions covering check constraints, cascades, column-list `SET NULL` deletion semantics, RLS cross-tenant isolation, pooled identity cleanup, and composite referential integrity.
+
+### 7.9 Execution Workspace Column-List Deletion Semantics (Prompt 11.1 Correction)
+
+Added via forward-only corrective migration `apps/api/migrations/20261201000001_execution_fk_deletion_semantics.sql`:
+
+- **Problem Corrected:** In migration `20261129000003`, `ON DELETE SET NULL` without a column list attempted to set *all* referencing columns in the composite foreign key to `NULL`, which would fail against `NOT NULL` parent/ownership columns (`execution_plan_id`, `user_id`, `opportunity_id`).
+- **PostgreSQL 16 Column-List `ON DELETE SET NULL` Semantics:**
+  - `fk_execution_tasks_milestone_plan`:
+    ```sql
+    FOREIGN KEY (milestone_id, execution_plan_id)
+    REFERENCES public.execution_milestones(id, execution_plan_id)
+    ON DELETE SET NULL (milestone_id)
+    ```
+    Deleting a milestone nulls **only** `execution_tasks.milestone_id`, preserving the task and its `execution_plan_id`.
+  - `fk_execution_plans_strategy_user_opp`:
+    ```sql
+    FOREIGN KEY (strategy_run_id, user_id, opportunity_id)
+    REFERENCES public.strategy_runs(id, user_id, opportunity_id)
+    ON DELETE SET NULL (strategy_run_id)
+    ```
+    Deleting a strategy run nulls **only** `execution_plans.strategy_run_id`, preserving the execution plan, `user_id`, `opportunity_id`, milestones, and tasks.
+- **Executed Verification:** Verified against Docker `postgres:16-alpine` (`PostgreSQL 16.15`) in `apps/api/tests/execution_security_verify.sql` (20/20 assertions passed, exit code 0).
+
 
 
 

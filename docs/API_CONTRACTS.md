@@ -779,7 +779,11 @@ Protected endpoints require a valid Supabase JWT in the `Authorization: Bearer <
 
 #### `POST /api/v1/opportunities/{id}/execution-plans`
 - **Auth:** Authenticated User (Bearer JWT)
-- **Description:** Idempotently creates or initializes an execution plan for the opportunity. If a plan already exists for `(user, opportunity)`, returns the existing plan without resetting progress or overwriting user changes (`200 OK`). If `selected_concept_id` is supplied, validates that it exists in the user's strategy run for that opportunity. Optionally seeds milestones and tasks from an existing strategy run on initial creation.
+- **Description:** Idempotently creates or initializes an execution plan for the opportunity. Request validation (including `selected_concept_id` validation) executes *before* the idempotent return so invalid requests are never masked by an existing plan. If a plan already exists for `(user, opportunity)`, returns the existing plan without changing its title, status, selected concept, milestones, tasks, or progress (`200 OK`).
+- **Concept Validation Rules:**
+  - `selected_concept_id: null` (omitted): Permitted both with and without a strategy run (defaults to `recommended_concept_id` if a strategy exists).
+  - `selected_concept_id: "<id>"` with an existing strategy run for `(user, opportunity)`: Accepted only if `<id>` exists in `strategy.concepts`; unknown or cross-opportunity concept IDs are rejected with `400 Bad Request`.
+  - `selected_concept_id: "<id>"` without an existing strategy run for `(user, opportunity)`: Rejected with `400 Bad Request` (manual plans must omit `selected_concept_id`).
 - **Request Body:**
 ```json
 {
@@ -793,7 +797,7 @@ Protected endpoints require a valid Supabase JWT in the `Authorization: Bearer <
 ```
 - **Response `201 Created`:** Complete `ExecutionPlanDetail` on initial creation with plan, grouped milestones, tasks, and deterministic progress.
 - **Response `200 OK`:** Complete `ExecutionPlanDetail` returned idempotently if plan already existed.
-- **Response `400 Bad Request`:** Validation failure (e.g. invalid date order, empty title, or `selected_concept_id` not found in associated strategy run).
+- **Response `400 Bad Request`:** Validation failure (e.g. invalid date order, empty title, `selected_concept_id` not found in associated strategy run, or `selected_concept_id` supplied without a strategy run).
 
 #### `GET /api/v1/opportunities/{id}/execution-plan`
 - **Auth:** Authenticated User
