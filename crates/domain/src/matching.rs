@@ -874,7 +874,7 @@ mod tests {
             id: Uuid::new_v4(),
             opportunity_id: opp_id,
             rule_category: RuleCategory::SkillTechnology,
-            rule_operator: RuleOperator::ContainsAll,
+            rule_operator: RuleOperator::Contains,
             expected_value: serde_json::json!({ "skills": skills }),
             is_mandatory: true,
             description: "Target skills".to_string(),

@@ -649,11 +649,11 @@ pub fn seed_milestones_and_tasks_from_strategy(
                 id: Uuid::new_v4(),
                 execution_plan_id: plan_id,
                 milestone_id: Some(submission_ms_id),
-                title: check_item.item.clone(),
+                title: check_item.label.clone(),
                 description: Some(format!(
-                    "Category: {}. {}",
-                    check_item.category,
-                    check_item.description
+                    "Key: {}. {}",
+                    check_item.item_key,
+                    check_item.verification_guidance
                 )),
                 sequence_order: sub_task_order,
                 status: TaskStatus::Todo,

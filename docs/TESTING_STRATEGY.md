@@ -195,7 +195,7 @@ fn test_property_insufficient_data_coverage_is_not_actionable() {
 
 | Verification Target | Test Artifact | Test Runner / Env | Coverage Scope | Status | Evidence |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **PostgreSQL 16 Match Scores Schema & Multi-Tenant RLS** | `apps/api/tests/matching_security_verify.sql` | Docker `postgres:16-alpine` (`psql`) | `coverage_percentage` check constraint, `confidence_level` check constraint, `eligibility_status` check constraint, unique constraint `(user_id, opportunity_id)` and upsert behavior, User A vs User B read/update/delete isolation, unauthenticated/anon read & insert rejection, backend transaction identity enforcement, and admin context bypass | **TESTED: PASS** | 13/13 Assertions Pass; Exit code 0 |
+| **PostgreSQL 16 Match Scores Schema & Multi-Tenant RLS** | `apps/api/tests/matching_security_verify.sql` | Docker `postgres:16-alpine` (`psql`) | `coverage_percentage` check constraint, `confidence_level` check constraint, `eligibility_status` check constraint, unique constraint `(user_id, opportunity_id)` and upsert behavior, User A vs User B read/update/delete isolation, unauthenticated/anon read & insert rejection, backend transaction identity enforcement, and admin context bypass | **TESTED: PASS** | 14/14 Assertions Pass; Exit code 0 |
 | **Rust Matching Domain & Scoring Algorithm Unit Tests** | `crates/domain/src/matching.rs` | Rust Unit Tests (`cargo test`) | 20 unit tests: exact skill overlap, partial skill overlap, no skill overlap, technology overlap, case-insensitive normalization, duplicate skill deduplication, experience-level fit, available-time fit, missing profile attributes, missing opportunity requirements, zero denominator / empty input, score bounds [0, 100], factor weights sum to 100, coverage calculation, confidence calculation (`HIGH`, `MEDIUM`, `LOW`), ineligible user handling, `NEEDS_VERIFICATION` handling, no eligibility assessment handling, deterministic repeated evaluation, and missing factor explanations | **IMPLEMENTED** | Code complete (20 domain unit tests in source) |
 | **Rust Matching Repository & Invariant Integration Tests** | `apps/api/tests/matching_repository_tests.rs` | Cargo Test (`sqlx::test`) | 5 integration & property tests: perfect match yields high score & confidence, ineligible user never actionable, needs verification requires warning, empty technologies lowers coverage, deterministic idempotence across repeated evaluations | **IMPLEMENTED** | Code complete; awaiting unblocked Rust 1.89+ execution environment |
 | **Next.js Interactive Fit Score UI** | `apps/web/src/app/opportunities/[id]/page.tsx` | `tsc --noEmit`, `next build` | Interactive "Calculate Opportunity Fit" workflow, 100-point score badge, confidence & data coverage indicators, eligibility warning banner for non-eligible candidates, 5-factor progress bar breakdown cards, missing skills/stack chips, and actionable improvement recommendations | **TESTED: PASS** | Build passed, static/dynamic routes generated (5/5), exit code 0 |
@@ -211,23 +211,20 @@ fn test_property_insufficient_data_coverage_is_not_actionable() {
 
 ---
 
-## 5. End-to-End Browser Testing (Playwright)
+## 5. Manual Browser Verification Checklist (No Browser Framework Configured — NOT EXECUTED)
 
-### 5.1 Critical User Journeys Tested (Design — TESTED: NO)
-1. **Public Discovery Flow:**
-   - User loads `/opportunities`.
-   - Filters by format `online` and sorts by prize pool.
-   - Clicks opportunity to inspect verified sources and atomic rules.
-2. **Eligibility & Matching Flow:**
-   - User signs in with test credentials.
-   - Navigates to opportunity page and triggers "Evaluate Eligibility".
-   - Verifies 3-state badge (`ELIGIBLE`), human-readable findings, and rule citations.
-   - Inspects match score breakdown drawer.
-3. **Execution Workspace Flow:**
-   - User creates an execution workspace linked to the opportunity.
-   - Triggers strategy blueprint generation (tests AI or fallback).
-   - Toggles milestone and submission checklist items.
-   - Observes live deadline countdown updating.
+No Playwright/Vitest browser suite is configured in `apps/web`. Once `apps/api` compilation is resolved and the local API + PostgreSQL 16 stack is running, verify these 10 user journeys manually in a browser:
+
+1. **Dashboard loads:** Navigate to `/` and verify navigation shell (`Opportunities`, `Saved`, `Profile`) and product overview render without console errors.
+2. **Opportunity discovery works:** Navigate to `/opportunities`, filter by category/format/technology, and verify canonical public opportunities render (`published`, `active`, `submission_closed` only).
+3. **Opportunity detail loads:** Open `/opportunities/[id]` and verify `#overview` and `#evidence` display verbatim excerpts, source URLs, and retrieval timestamps.
+4. **Profile retrieval and editing work:** Navigate to `/profile`, update jurisdiction/skills/weekly hours, save, reload, and verify persistence.
+5. **Eligibility assessment is displayed correctly:** On `/opportunities/[id]#eligibility`, run eligibility check and verify 3-state result (`ELIGIBLE`, `INELIGIBLE`, `NEEDS_VERIFICATION`) and missing-information warnings.
+6. **Matching results and coverage warnings are visible:** On `/opportunities/[id]#matching`, run matching evaluation and verify 4-dimension scores, coverage percentage, confidence indicator, and missing-skill chips.
+7. **Strategy generation and fallback behavior are handled honestly:** On `/opportunities/[id]#strategy`, generate strategy and verify `DETERMINISTIC` / `AI_ASSISTED` / `AI_FALLBACK` badge, advisory warnings, and traceability matrix.
+8. **Execution plan creation works:** Click initialize execution plan and verify redirect to `/execution-plans/[id]` with seeded milestones and tasks.
+9. **Milestone and task updates persist:** Update a milestone status or task status/notes, reload `/execution-plans/[id]`, and verify persisted state.
+10. **Progress recalculates after updates and reloads:** Toggle a task to `COMPLETED` and verify sprint progress percentage recalculates deterministically and persists across reloads.
 
 ---
 
@@ -302,18 +299,19 @@ The integrated web application was verified across the following gates:
 
 ---
 
-## 9. Integration, Security & Release Readiness Verification (Prompt 11)
+## 9. Final Release Verification Matrix (Prompt 12)
 
 ### 9.1 Verification Gates & Outcomes
 | Verification Target | Command / Test Artifact | Status | Findings / Remediation |
 | :--- | :--- | :--- | :--- |
-| **Frontend Static Typing** | `npm run typecheck` in `apps/web` | **PASS (Exit 0)** | Zero TypeScript compiler diagnostics (`tsc --noEmit`). |
-| **Frontend Code Quality** | `npm run lint` in `apps/web` | **PASS (Exit 0)** | Zero ESLint warnings or errors (`eslint .`). |
-| **Production Build** | `npm run build` in `apps/web` | **PASS (Exit 0)** | All 7 routes (`/`, `/_not-found`, `/execution-plans/[id]`, `/opportunities`, `/opportunities/[id]`, `/profile`, `/saved`) optimized and compiled. |
-| **Referential Integrity** | `apps/api/migrations/20261129000003_execution_workspace_integrity.sql` & `20261201000001_execution_fk_deletion_semantics.sql` | **EXECUTED: PASS (Exit 0)** | Applied all 13 migrations cleanly to disposable PostgreSQL 16.15 DB (`hackforge_verify`). Enforces composite FKs with column-list `ON DELETE SET NULL (milestone_id)` and `ON DELETE SET NULL (strategy_run_id)`. |
-| **Database Security & Deletion Assertions** | `apps/api/tests/execution_security_verify.sql` | **EXECUTED: PASS (20/20 Assertions, Exit 0)** | Verified under `hackforge_backend` role: check constraints, RLS multi-tenant isolation, admin bypass, pooled identity cleanup, cross-plan/cross-tenant FK rejection, and column-list `SET NULL` deletion preservation. |
-| **API Idempotency & Concept Validation** | `apps/api/src/routes/execution.rs` (`validate_selected_concept_id`) | **AUTHORED (Not Compiled on Host)** | Rejects unknown/cross-opportunity concepts and concepts supplied without a strategy run before idempotent `200 OK` return. Unit tests authored; blocked from compilation by host SAC. |
-| **Strategy Provenance Hardening** | `crates/domain/src/strategy.rs` (`classify_claim_provenance`) | **AUTHORED (Not Compiled on Host)** | Requires requirement-level `RequirementEvidence` linking `eligibility_rule_id` to a `Verified` source plus `opp.verified_at`; never falls back to unrelated opportunity sources. Contradiction detection across multiple sources is not implemented. 6 unit tests authored; blocked from compilation by host SAC. |
-| **Host Cargo Verification** | `cargo check --workspace` & `cargo test -p domain --lib` | **BLOCKED BY HOST SAC** | Blocked by Windows Smart App Control (`os error 4551` on `proc-macro2`, `quote`, `serde_core`, `num-traits`, `getrandom` / `rustc.exe`). Rust crates are not compiled or typechecked on this host. |
+| **Frontend Dependencies & Static Typing** | `npm ci && npm run typecheck` in `apps/web` | **EXECUTED: PASS (Exit 0)** | Clean install from lockfile; zero TypeScript diagnostics (`tsc --noEmit`). |
+| **Frontend Code Quality** | `npm run lint` in `apps/web` | **EXECUTED: PASS (Exit 0)** | Zero ESLint warnings or errors (`eslint .`). |
+| **Frontend Production Build** | `npm run build` in `apps/web` | **EXECUTED: PASS (Exit 0)** | All 7 routes (`/`, `/_not-found`, `/execution-plans/[id]`, `/opportunities`, `/opportunities/[id]`, `/profile`, `/saved`) compiled cleanly. |
+| **PostgreSQL 16 Migrations** | `apps/api/migrations/*.sql` (13 files) | **EXECUTED: PASS (Exit 0)** | Applied all 13 migrations cleanly to disposable PostgreSQL 16.15 DB (`hackforge_final_verify`). Includes column-list `ON DELETE SET NULL (milestone_id)` and `ON DELETE SET NULL (strategy_run_id)`. |
+| **PostgreSQL 16 Security Suites** | `opportunity` (59), `eligibility` (12), `matching` (14), `strategy` (14), `execution` (20) | **EXECUTED: PASS (119/119 Assertions, Exit 0)** | All 5 security & RLS suites executed against PostgreSQL 16.15 with exit code 0. |
+| **Rust Domain Unit Tests (Linux Docker)** | `cargo test -p domain` (`hackforge-rust-dev:latest`, `rustc 1.100.1`) | **EXECUTED: 49 PASS / 1 FAIL (Exit 1)** | `crates/domain` compiled cleanly. 49/50 tests passed (including all 6 provenance tests, 4 execution tests, 13 matching tests, 6 eligibility tests). 1 failure: `profile::tests::test_github_handle_validation_rules` (`double--hyphens` not rejected). |
+| **Rust Workspace Check & Test (Linux Docker)** | `cargo check --workspace --all-targets && cargo test --workspace` (`rustc 1.100.1`) | **EXECUTED: FAIL (Exit 1)** | `apps/api` failed compilation with 56 errors in `api (lib)` and 61 errors in `api (lib test)` (legacy drift masked by Windows SAC). |
+| **Windows Host Cargo** | `cargo check --workspace` on Windows host | **BLOCKED BY HOST SAC** | Blocked by Windows Smart App Control (`os error 4551`). Verified via disposable Linux Docker container instead. |
+| **Browser / E2E Suite** | Manual checklist (Section 5) | **NOT EXECUTED** | No Playwright/Vitest suite configured; blocked on `apps/api` compilation for live local E2E testing. |
 
 
