@@ -370,6 +370,7 @@ mod tests {
         let ordinary_user = AuthenticatedUser {
             id: uuid::Uuid::new_v4(),
             email: Some("user@example.com".to_string()),
+            role: "authenticated".to_string(),
             is_admin: false,
         };
 
@@ -383,6 +384,7 @@ mod tests {
         let admin_user = AuthenticatedUser {
             id: admin_id,
             email: Some("admin@example.com".to_string()),
+            role: "admin".to_string(),
             is_admin: true,
         };
 

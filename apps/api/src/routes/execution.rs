@@ -4,7 +4,7 @@
 
 use crate::auth::AuthUser;
 use crate::db::{
-    execution_repo, opportunity_repo, set_transaction_identity, strategy_repo,
+    execution_repo, opportunity_repo, set_transaction_identity, strategy_repo, DbError,
 };
 use crate::error::ApiError;
 use axum::extract::{Path, State};
@@ -36,16 +36,22 @@ pub async fn create_or_initialize_plan(
         .validate()
         .map_err(|e| ApiError::Validation(e.to_string()))?;
 
-    let mut tx = pool.begin().await.map_err(ApiError::Database)?;
+    let mut tx = pool.begin().await.map_err(|_| DbError::TransactionError)?;
     set_transaction_identity(&mut tx, user.id)
         .await
         .map_err(ApiError::Database)?;
 
     // Resolve opportunity by ID or slug
-    let opportunity = opportunity_repo::get_opportunity_by_id_or_slug(&mut tx, &id_or_slug)
-        .await
-        .map_err(ApiError::Database)?
-        .ok_or_else(|| ApiError::NotFound("Opportunity not found".to_string()))?;
+    let opp_detail = opportunity_repo::get_opportunity_by_id_or_slug(
+        &pool,
+        &id_or_slug,
+        Some(user.id),
+        None,
+    )
+    .await
+    .map_err(ApiError::Database)?
+    .ok_or_else(|| ApiError::NotFound("Opportunity not found".to_string()))?;
+    let opportunity = opp_detail.opportunity;
 
     // Check if an existing strategy run exists to link and optionally seed from
     let existing_strategy = strategy_repo::get_strategy_run(&mut tx, user.id, opportunity.id)
@@ -68,8 +74,8 @@ pub async fn create_or_initialize_plan(
         let detail = execution_repo::get_plan_detail(&mut tx, user.id, existing_plan.id)
             .await
             .map_err(ApiError::Database)?
-            .ok_or_else(|| ApiError::Internal("Failed to load existing plan detail".into()))?;
-        tx.commit().await.map_err(ApiError::Database)?;
+            .ok_or(ApiError::Internal)?;
+        tx.commit().await.map_err(|_| DbError::TransactionError)?;
         return Ok((StatusCode::OK, Json(detail)).into_response());
     }
 
@@ -128,9 +134,9 @@ pub async fn create_or_initialize_plan(
     let detail = execution_repo::get_plan_detail(&mut tx, user.id, saved_plan.id)
         .await
         .map_err(ApiError::Database)?
-        .ok_or_else(|| ApiError::Internal("Failed to load plan detail after creation".into()))?;
+        .ok_or(ApiError::Internal)?;
 
-    tx.commit().await.map_err(ApiError::Database)?;
+    tx.commit().await.map_err(|_| DbError::TransactionError)?;
 
     Ok((StatusCode::CREATED, Json(detail)).into_response())
 }
@@ -143,15 +149,21 @@ pub async fn get_opportunity_plan(
     AuthUser(user): AuthUser,
     Path(id_or_slug): Path<String>,
 ) -> Result<Json<ExecutionPlanDetail>, ApiError> {
-    let mut tx = pool.begin().await.map_err(ApiError::Database)?;
+    let mut tx = pool.begin().await.map_err(|_| DbError::TransactionError)?;
     set_transaction_identity(&mut tx, user.id)
         .await
         .map_err(ApiError::Database)?;
 
-    let opportunity = opportunity_repo::get_opportunity_by_id_or_slug(&mut tx, &id_or_slug)
-        .await
-        .map_err(ApiError::Database)?
-        .ok_or_else(|| ApiError::NotFound("Opportunity not found".to_string()))?;
+    let opp_detail = opportunity_repo::get_opportunity_by_id_or_slug(
+        &pool,
+        &id_or_slug,
+        Some(user.id),
+        None,
+    )
+    .await
+    .map_err(ApiError::Database)?
+    .ok_or_else(|| ApiError::NotFound("Opportunity not found".to_string()))?;
+    let opportunity = opp_detail.opportunity;
 
     let plan_opt = execution_repo::get_plan_by_opportunity_id(&mut tx, user.id, opportunity.id)
         .await
@@ -171,7 +183,7 @@ pub async fn get_opportunity_plan(
         .map_err(ApiError::Database)?
         .ok_or_else(|| ApiError::NotFound("Plan detail not found".into()))?;
 
-    tx.commit().await.map_err(ApiError::Database)?;
+    tx.commit().await.map_err(|_| DbError::TransactionError)?;
 
     Ok(Json(detail))
 }
@@ -183,7 +195,7 @@ pub async fn list_user_plans(
     State(pool): State<PgPool>,
     AuthUser(user): AuthUser,
 ) -> Result<Json<Vec<ExecutionPlan>>, ApiError> {
-    let mut tx = pool.begin().await.map_err(ApiError::Database)?;
+    let mut tx = pool.begin().await.map_err(|_| DbError::TransactionError)?;
     set_transaction_identity(&mut tx, user.id)
         .await
         .map_err(ApiError::Database)?;
@@ -192,7 +204,7 @@ pub async fn list_user_plans(
         .await
         .map_err(ApiError::Database)?;
 
-    tx.commit().await.map_err(ApiError::Database)?;
+    tx.commit().await.map_err(|_| DbError::TransactionError)?;
 
     Ok(Json(plans))
 }
@@ -205,7 +217,7 @@ pub async fn get_plan_by_id(
     AuthUser(user): AuthUser,
     Path(plan_id): Path<Uuid>,
 ) -> Result<Json<ExecutionPlanDetail>, ApiError> {
-    let mut tx = pool.begin().await.map_err(ApiError::Database)?;
+    let mut tx = pool.begin().await.map_err(|_| DbError::TransactionError)?;
     set_transaction_identity(&mut tx, user.id)
         .await
         .map_err(ApiError::Database)?;
@@ -215,7 +227,7 @@ pub async fn get_plan_by_id(
         .map_err(ApiError::Database)?
         .ok_or_else(|| ApiError::NotFound("Execution plan not found".to_string()))?;
 
-    tx.commit().await.map_err(ApiError::Database)?;
+    tx.commit().await.map_err(|_| DbError::TransactionError)?;
 
     Ok(Json(detail))
 }
@@ -233,7 +245,7 @@ pub async fn update_plan(
         .validate()
         .map_err(|e| ApiError::Validation(e.to_string()))?;
 
-    let mut tx = pool.begin().await.map_err(ApiError::Database)?;
+    let mut tx = pool.begin().await.map_err(|_| DbError::TransactionError)?;
     set_transaction_identity(&mut tx, user.id)
         .await
         .map_err(ApiError::Database)?;
@@ -243,7 +255,7 @@ pub async fn update_plan(
         .map_err(ApiError::Database)?
         .ok_or_else(|| ApiError::NotFound("Execution plan not found".to_string()))?;
 
-    tx.commit().await.map_err(ApiError::Database)?;
+    tx.commit().await.map_err(|_| DbError::TransactionError)?;
 
     Ok(Json(updated))
 }
@@ -256,7 +268,7 @@ pub async fn delete_plan(
     AuthUser(user): AuthUser,
     Path(plan_id): Path<Uuid>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let mut tx = pool.begin().await.map_err(ApiError::Database)?;
+    let mut tx = pool.begin().await.map_err(|_| DbError::TransactionError)?;
     set_transaction_identity(&mut tx, user.id)
         .await
         .map_err(ApiError::Database)?;
@@ -269,7 +281,7 @@ pub async fn delete_plan(
         return Err(ApiError::NotFound("Execution plan not found".to_string()));
     }
 
-    tx.commit().await.map_err(ApiError::Database)?;
+    tx.commit().await.map_err(|_| DbError::TransactionError)?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -287,7 +299,7 @@ pub async fn create_milestone(
         .validate()
         .map_err(|e| ApiError::Validation(e.to_string()))?;
 
-    let mut tx = pool.begin().await.map_err(ApiError::Database)?;
+    let mut tx = pool.begin().await.map_err(|_| DbError::TransactionError)?;
     set_transaction_identity(&mut tx, user.id)
         .await
         .map_err(ApiError::Database)?;
@@ -316,7 +328,7 @@ pub async fn create_milestone(
         .await
         .map_err(ApiError::Database)?;
 
-    tx.commit().await.map_err(ApiError::Database)?;
+    tx.commit().await.map_err(|_| DbError::TransactionError)?;
 
     Ok((StatusCode::CREATED, Json(created)))
 }
@@ -334,7 +346,7 @@ pub async fn update_milestone(
         .validate()
         .map_err(|e| ApiError::Validation(e.to_string()))?;
 
-    let mut tx = pool.begin().await.map_err(ApiError::Database)?;
+    let mut tx = pool.begin().await.map_err(|_| DbError::TransactionError)?;
     set_transaction_identity(&mut tx, user.id)
         .await
         .map_err(ApiError::Database)?;
@@ -344,7 +356,7 @@ pub async fn update_milestone(
         .map_err(ApiError::Database)?
         .ok_or_else(|| ApiError::NotFound("Execution milestone not found".to_string()))?;
 
-    tx.commit().await.map_err(ApiError::Database)?;
+    tx.commit().await.map_err(|_| DbError::TransactionError)?;
 
     Ok(Json(updated))
 }
@@ -357,7 +369,7 @@ pub async fn delete_milestone(
     AuthUser(user): AuthUser,
     Path(milestone_id): Path<Uuid>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let mut tx = pool.begin().await.map_err(ApiError::Database)?;
+    let mut tx = pool.begin().await.map_err(|_| DbError::TransactionError)?;
     set_transaction_identity(&mut tx, user.id)
         .await
         .map_err(ApiError::Database)?;
@@ -370,7 +382,7 @@ pub async fn delete_milestone(
         return Err(ApiError::NotFound("Execution milestone not found".to_string()));
     }
 
-    tx.commit().await.map_err(ApiError::Database)?;
+    tx.commit().await.map_err(|_| DbError::TransactionError)?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -388,7 +400,7 @@ pub async fn create_task(
         .validate()
         .map_err(|e| ApiError::Validation(e.to_string()))?;
 
-    let mut tx = pool.begin().await.map_err(ApiError::Database)?;
+    let mut tx = pool.begin().await.map_err(|_| DbError::TransactionError)?;
     set_transaction_identity(&mut tx, user.id)
         .await
         .map_err(ApiError::Database)?;
@@ -421,7 +433,7 @@ pub async fn create_task(
         .await
         .map_err(ApiError::Database)?;
 
-    tx.commit().await.map_err(ApiError::Database)?;
+    tx.commit().await.map_err(|_| DbError::TransactionError)?;
 
     Ok((StatusCode::CREATED, Json(created)))
 }
@@ -439,7 +451,7 @@ pub async fn update_task(
         .validate()
         .map_err(|e| ApiError::Validation(e.to_string()))?;
 
-    let mut tx = pool.begin().await.map_err(ApiError::Database)?;
+    let mut tx = pool.begin().await.map_err(|_| DbError::TransactionError)?;
     set_transaction_identity(&mut tx, user.id)
         .await
         .map_err(ApiError::Database)?;
@@ -449,7 +461,7 @@ pub async fn update_task(
         .map_err(ApiError::Database)?
         .ok_or_else(|| ApiError::NotFound("Execution task not found".to_string()))?;
 
-    tx.commit().await.map_err(ApiError::Database)?;
+    tx.commit().await.map_err(|_| DbError::TransactionError)?;
 
     Ok(Json(updated))
 }
@@ -462,7 +474,7 @@ pub async fn delete_task(
     AuthUser(user): AuthUser,
     Path(task_id): Path<Uuid>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let mut tx = pool.begin().await.map_err(ApiError::Database)?;
+    let mut tx = pool.begin().await.map_err(|_| DbError::TransactionError)?;
     set_transaction_identity(&mut tx, user.id)
         .await
         .map_err(ApiError::Database)?;
@@ -475,7 +487,7 @@ pub async fn delete_task(
         return Err(ApiError::NotFound("Execution task not found".to_string()));
     }
 
-    tx.commit().await.map_err(ApiError::Database)?;
+    tx.commit().await.map_err(|_| DbError::TransactionError)?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -488,7 +500,7 @@ pub async fn get_plan_progress(
     AuthUser(user): AuthUser,
     Path(plan_id): Path<Uuid>,
 ) -> Result<Json<ExecutionProgress>, ApiError> {
-    let mut tx = pool.begin().await.map_err(ApiError::Database)?;
+    let mut tx = pool.begin().await.map_err(|_| DbError::TransactionError)?;
     set_transaction_identity(&mut tx, user.id)
         .await
         .map_err(ApiError::Database)?;
@@ -507,7 +519,7 @@ pub async fn get_plan_progress(
 
     let progress = calculate_execution_progress(plan_id, &milestones, &tasks);
 
-    tx.commit().await.map_err(ApiError::Database)?;
+    tx.commit().await.map_err(|_| DbError::TransactionError)?;
 
     Ok(Json(progress))
 }
@@ -602,8 +614,12 @@ mod tests {
             recommended_concept_id: concept_ids.first().copied().unwrap_or_default().to_string(),
             differentiation: vec![],
             technical_architecture: TechnicalArchitecture {
-                overview: "Overview".to_string(),
-                components: vec![],
+                recommended_concept_id: concept_ids.first().copied().unwrap_or_default().to_string(),
+                frontend: "Next.js".to_string(),
+                backend: "Rust Axum".to_string(),
+                database: "PostgreSQL 16".to_string(),
+                ai_model: None,
+                external_integrations: vec![],
                 data_flow: vec![],
                 modules: vec![],
                 security_considerations: vec![],

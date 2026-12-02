@@ -1,6 +1,5 @@
 //! Liveness and health endpoints.
 
-use axum::response::IntoResponse;
 use axum::Json;
 use domain::ServiceHealth;
 
@@ -8,7 +7,7 @@ use domain::ServiceHealth;
 ///
 /// Returns application liveness status without exposing internal configuration,
 /// database credentials, or environment details.
-pub async fn get_health() -> impl IntoResponse {
+pub async fn get_health() -> Json<ServiceHealth> {
     Json(ServiceHealth::default())
 }
 

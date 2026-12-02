@@ -454,6 +454,11 @@ fn validate_github_handle(handle: &str) -> Result<(), DomainError> {
             "GitHub handle cannot start or end with a hyphen.".into(),
         ));
     }
+    if handle.contains("--") {
+        return Err(DomainError::Validation(
+            "GitHub handle cannot contain consecutive hyphens.".into(),
+        ));
+    }
     for b in bytes {
         if !b.is_ascii_alphanumeric() && *b != b'-' {
             return Err(DomainError::Validation(

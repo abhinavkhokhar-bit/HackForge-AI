@@ -415,10 +415,8 @@ pub async fn generate_opportunity_strategy(
     // 3. Fetch optional user profile (empty profile uses default fallback)
     let profile = profile_repo::get_profile_by_user_id(&mut tx, user_id).await?;
 
-    // 4. Fetch opportunity rules, sources, evidence, assessment, and match score
+    // 4. Fetch opportunity rules, assessment, and match score
     let rules = eligibility_repo::get_rules_for_opportunity(&pool, opp.opportunity.id).await?;
-    let sources = opportunity_repo::get_opportunity_sources(&pool, opp.opportunity.id).await?;
-    let evidence = opportunity_repo::get_opportunity_evidence(&pool, opp.opportunity.id).await?;
     let assessment = eligibility_repo::get_assessment(&mut tx, user_id, opp.opportunity.id).await?;
     let match_score = matching_repo::get_match_score(&mut tx, user_id, opp.opportunity.id).await?;
 
@@ -447,8 +445,8 @@ pub async fn generate_opportunity_strategy(
         user_id,
         &opp.opportunity,
         &rules,
-        &sources,
-        &evidence,
+        &opp.sources,
+        &opp.evidence,
         profile.as_ref(),
         assessment.map(|a| a.status),
         match_score.as_ref(),

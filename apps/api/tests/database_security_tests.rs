@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{create_test_opportunity, get_test_pool};
+use common::{create_test_opportunity, create_test_user, get_test_pool};
 use uuid::Uuid;
 
 /// Test 1: User A cannot read User B's private project records.
@@ -21,6 +21,8 @@ async fn test_user_a_cannot_read_user_b_records() {
 
     let user_a = Uuid::new_v4();
     let user_b = Uuid::new_v4();
+    create_test_user(&pool, user_a).await;
+    create_test_user(&pool, user_b).await;
     let opp_id = create_test_opportunity(&pool).await;
     let project_b_id = Uuid::new_v4();
 
@@ -89,6 +91,8 @@ async fn test_user_a_cannot_update_or_delete_user_b_records() {
 
     let user_a = Uuid::new_v4();
     let user_b = Uuid::new_v4();
+    create_test_user(&pool, user_a).await;
+    create_test_user(&pool, user_b).await;
     let opp_id = create_test_opportunity(&pool).await;
     let project_b_id = Uuid::new_v4();
 
@@ -305,6 +309,8 @@ async fn test_cross_user_foreign_keys_prevent_attaching_records() {
 
     let user_a = Uuid::new_v4();
     let user_b = Uuid::new_v4();
+    create_test_user(&pool, user_a).await;
+    create_test_user(&pool, user_b).await;
     let opp_id = create_test_opportunity(&pool).await;
     let project_b_id = Uuid::new_v4();
 

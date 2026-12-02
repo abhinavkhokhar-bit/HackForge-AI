@@ -88,7 +88,7 @@ fn test_property_eligible_user_yields_actionable_strategy() {
         id: Uuid::new_v4(),
         opportunity_id: opp_id,
         rule_category: RuleCategory::SkillTechnology,
-        rule_operator: RuleOperator::ContainsAll,
+        rule_operator: RuleOperator::Contains,
         expected_value: serde_json::json!({
             "skills": ["Rust"]
         }),
@@ -171,7 +171,7 @@ fn test_property_needs_verification_requires_warning() {
 
     assert_eq!(strategy.is_actionable, false);
     assert_eq!(strategy.eligibility_context, MatchEligibilityContext::NeedsVerification);
-    assert!(strategy.advisory_warnings.iter().any(|w| w.contains("NEEDS VERIFICATION")));
+    assert!(strategy.advisory_warnings.iter().any(|w| w.contains("REQUIRES VERIFICATION")));
 }
 
 #[test]
@@ -276,9 +276,10 @@ fn test_property_traceability_matrix_links_evidence_citations() {
     let source = OpportunitySource {
         id: source_id,
         opportunity_id: opp_id,
-        source_name: "Official Guidelines".to_string(),
-        source_url: "https://systemsinnovation.dev/rules".to_string(),
-        source_type: SourceType::OfficialWebsite,
+        source_title: "Official Guidelines".to_string(),
+        canonical_url: "https://systemsinnovation.dev/rules".to_string(),
+        source_type: SourceType::PortalPage,
+        source_publisher: Some("Systems Innovation".to_string()),
         retrieved_at: Utc::now(),
         verification_status: SourceVerificationStatus::Verified,
         notes: None,
@@ -300,14 +301,13 @@ fn test_property_traceability_matrix_links_evidence_citations() {
     let evidence_id = Uuid::new_v4();
     let evidence = RequirementEvidence {
         id: evidence_id,
-        rule_id,
+        eligibility_rule_id: Some(rule_id),
         source_id,
+        opportunity_id: Some(opp_id),
         verbatim_text: "Eligible countries: United States and Canada.".to_string(),
-        excerpt_text: "Eligible countries: US, CA".to_string(),
         section_reference: Some("Section 2.1".to_string()),
-        confidence_level: 1.0,
+        confidence_level: "high".to_string(),
         verified_at: Utc::now(),
-        verified_by: "Curator".to_string(),
         created_at: Utc::now(),
     };
 

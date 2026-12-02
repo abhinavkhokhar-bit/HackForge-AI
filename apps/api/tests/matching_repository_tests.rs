@@ -89,7 +89,7 @@ fn test_property_full_requirements_yields_high_score_and_high_coverage() {
         id: Uuid::new_v4(),
         opportunity_id: opp_id,
         rule_category: RuleCategory::SkillTechnology,
-        rule_operator: RuleOperator::ContainsAll,
+        rule_operator: RuleOperator::Contains,
         expected_value: serde_json::json!({
             "skills": ["Rust", "Systems Architecture"]
         }),
@@ -104,10 +104,10 @@ fn test_property_full_requirements_yields_high_score_and_high_coverage() {
         rule_category: RuleCategory::ExperienceLevel,
         rule_operator: RuleOperator::Gte,
         expected_value: serde_json::json!({
-            "min_experience_level": "Senior"
+            "min_level": "Expert"
         }),
         is_mandatory: false,
-        description: "Senior level".to_string(),
+        description: "Expert level".to_string(),
         created_at: Utc::now(),
     };
 
@@ -157,7 +157,7 @@ fn test_property_insufficient_data_coverage_is_not_actionable() {
         id: Uuid::new_v4(),
         opportunity_id: opp_id,
         rule_category: RuleCategory::SkillTechnology,
-        rule_operator: RuleOperator::ContainsAll,
+        rule_operator: RuleOperator::Contains,
         expected_value: serde_json::json!({
             "skills": ["Rust"]
         }),
@@ -193,7 +193,7 @@ fn test_property_distinguishes_unknown_profile_and_opportunity_data() {
         id: Uuid::new_v4(),
         opportunity_id: opp_id,
         rule_category: RuleCategory::SkillTechnology,
-        rule_operator: RuleOperator::ContainsAll,
+        rule_operator: RuleOperator::Contains,
         expected_value: serde_json::json!({
             "skills": ["Rust"]
         }),

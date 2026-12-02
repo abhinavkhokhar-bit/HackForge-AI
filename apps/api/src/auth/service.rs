@@ -373,15 +373,19 @@ mod tests {
     async fn test_unsupported_algorithm_rejected() {
         let service = AuthService::new_symmetric(TEST_SECRET, TEST_ISSUER, TEST_AUDIENCE);
         let valid_uuid = Uuid::new_v4().to_string();
-        // Server configured for HS256, but token specifies RS256
-        let token = create_test_token(
+        // Server configured for HS256, but token header specifies RS256
+        let hs_token = create_test_token(
             &valid_uuid,
             TEST_ISSUER,
             TEST_AUDIENCE,
             3600,
-            Algorithm::RS256,
+            Algorithm::HS256,
             TEST_SECRET,
         );
+        let mut parts: Vec<&str> = hs_token.split('.').collect();
+        // Base64url({"alg":"RS256","typ":"JWT"})
+        parts[0] = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9";
+        let token = parts.join(".");
 
         let err = service.verify_token(&token).await.unwrap_err();
         match err {

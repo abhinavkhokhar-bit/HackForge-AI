@@ -120,6 +120,14 @@ async fn test_get_opportunity_privacy_boundary(pool: PgPool) {
 async fn test_saved_opportunities_user_isolation(pool: PgPool) {
     let user_a = Uuid::new_v4();
     let user_b = Uuid::new_v4();
+    sqlx::query("INSERT INTO auth.users (id, email) VALUES ($1, $2), ($3, $4) ON CONFLICT (id) DO NOTHING")
+        .bind(user_a)
+        .bind(format!("user_a_{}@hackforge.dev", user_a))
+        .bind(user_b)
+        .bind(format!("user_b_{}@hackforge.dev", user_b))
+        .execute(&pool)
+        .await
+        .expect("Seed test users failed");
 
     // Create a published opportunity
     let admin = AdminIdentity::for_test(Uuid::new_v4());
@@ -512,6 +520,7 @@ fn test_ordinary_user_cannot_construct_admin_identity() {
     let regular_user = AuthenticatedUser {
         id: Uuid::new_v4(),
         email: Some("user@hackforge.dev".to_string()),
+        role: "authenticated".to_string(),
         is_admin: false,
     };
 

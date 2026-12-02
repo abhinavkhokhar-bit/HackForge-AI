@@ -6,11 +6,13 @@ use super::{
 };
 use crate::auth::AdminIdentity;
 use chrono::{DateTime, Utc};
+use domain::opportunity::OpportunitySource;
 use domain::{
     CreateEvidenceRequest, CreateOpportunityRequest, CreateSourceRequest, Opportunity,
     OpportunityCategory, OpportunityDetail, OpportunityFormat, OpportunityListQuery,
-    OpportunitySort, OpportunityStatus, OpportunitySummary, RequirementEvidence, SavedOpportunity,
-    SavedOpportunityItem, SourceType, SourceVerificationStatus, UpdateOpportunityRequest,
+    OpportunitySort, OpportunityStatus, OpportunitySummary,
+    RequirementEvidence, SavedOpportunity, SavedOpportunityItem, SourceType,
+    SourceVerificationStatus, UpdateOpportunityRequest,
 };
 use sqlx::{PgPool, Row};
 use std::str::FromStr;
@@ -27,7 +29,11 @@ pub async fn list_public_opportunities(
         DbError::TransactionError
     })?;
 
-    set_anonymous_transaction_identity(&mut tx).await?;
+    if let Some(uid) = current_user_id {
+        set_transaction_identity(&mut tx, uid).await?;
+    } else {
+        set_anonymous_transaction_identity(&mut tx).await?;
+    }
 
     // Determine pagination bounds
     let page = query.page.unwrap_or(1).max(1);
@@ -105,6 +111,11 @@ pub async fn list_public_opportunities(
     };
 
     // 3. Fetch paginated records
+    let is_saved_expr = if current_user_id.is_some() {
+        "EXISTS (SELECT 1 FROM public.saved_opportunities s WHERE s.opportunity_id = o.id AND s.user_id = $9)"
+    } else {
+        "($9::UUID IS NOT NULL AND FALSE)"
+    };
     let select_sql = format!(
         r#"
         SELECT 
@@ -114,10 +125,7 @@ pub async fn list_public_opportunities(
             o.submission_deadline_at, o.is_featured, o.status,
             o.verified_at, o.confidence_score::float8 as confidence_score,
             o.technologies,
-            EXISTS (
-                SELECT 1 FROM public.saved_opportunities s 
-                WHERE s.opportunity_id = o.id AND s.user_id = $9
-            ) as is_saved
+            {is_saved_expr} as is_saved
         FROM public.opportunities o
         WHERE o.status = ANY($1)
           AND ($2::TEXT IS NULL OR o.status = $2)
@@ -213,13 +221,21 @@ pub async fn get_opportunity_by_id_or_slug(
     if let Some(admin_ident) = admin {
         set_admin_transaction_identity(&mut tx, admin_ident).await?;
     } else {
+        if let Some(uid) = current_user_id {
+        set_transaction_identity(&mut tx, uid).await?;
+    } else {
         set_anonymous_transaction_identity(&mut tx).await?;
+    }
     }
 
     let parsed_uuid = Uuid::parse_str(id_or_slug).ok();
 
-    // Query parent opportunity
-    let row_opt = sqlx::query(
+    let is_saved_detail_expr = if current_user_id.is_some() {
+        "EXISTS (SELECT 1 FROM public.saved_opportunities s WHERE s.opportunity_id = o.id AND s.user_id = $3)"
+    } else {
+        "($3::UUID IS NOT NULL AND FALSE)"
+    };
+    let detail_sql = format!(
         r#"
         SELECT 
             o.id, o.slug, o.title, o.organization_name, o.short_description, o.full_description,
@@ -229,15 +245,15 @@ pub async fn get_opportunity_by_id_or_slug(
             o.is_featured, o.status, o.verified_at, o.verified_by,
             o.confidence_score::float8 as confidence_score, o.technologies, o.timezone,
             o.published_at, o.created_at, o.updated_at,
-            EXISTS (
-                SELECT 1 FROM public.saved_opportunities s 
-                WHERE s.opportunity_id = o.id AND s.user_id = $3
-            ) as is_saved
+            {is_saved_detail_expr} as is_saved
         FROM public.opportunities o
         WHERE (o.id = $1 OR o.slug = $2)
           AND ($4::BOOLEAN = TRUE OR o.status IN ('published', 'active', 'submission_closed'))
-        "#,
-    )
+        "#
+    );
+
+    // Query parent opportunity
+    let row_opt = sqlx::query(&detail_sql)
     .bind(parsed_uuid)
     .bind(id_or_slug)
     .bind(current_user_id)

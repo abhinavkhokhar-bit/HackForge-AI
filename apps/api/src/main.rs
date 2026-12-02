@@ -51,7 +51,7 @@ async fn main() -> ExitCode {
 
     // Initialize database pool if configured
     let pool = if let Some(ref db_url) = config.database_url {
-        match db::create_pool(
+        match api::db::create_pool(
             db_url,
             config.database_max_connections,
             config.database_timeout_seconds,

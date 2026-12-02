@@ -1,7 +1,7 @@
 //! User profile endpoints: `GET /api/v1/me`, `PATCH /api/v1/me`, and `PUT /api/v1/me`.
 
 use crate::auth::AuthUser;
-use crate::db::{profile_repo, set_transaction_identity};
+use crate::db::{profile_repo, set_transaction_identity, DbError};
 use crate::error::ApiError;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -17,7 +17,7 @@ pub async fn get_me(
     State(pool): State<PgPool>,
     AuthUser(user): AuthUser,
 ) -> Result<Json<UserProfile>, ApiError> {
-    let mut tx = pool.begin().await.map_err(ApiError::Database)?;
+    let mut tx = pool.begin().await.map_err(|_| DbError::TransactionError)?;
 
     // Scope transaction to verified user UUID
     set_transaction_identity(&mut tx, user.id)
@@ -28,7 +28,7 @@ pub async fn get_me(
         .await
         .map_err(ApiError::Database)?;
 
-    tx.commit().await.map_err(ApiError::Database)?;
+    tx.commit().await.map_err(|_| DbError::TransactionError)?;
 
     match profile {
         Some(p) => Ok(Json(p)),
@@ -51,7 +51,7 @@ pub async fn patch_me(
         .validate()
         .map_err(|e| ApiError::Validation(e.to_string()))?;
 
-    let mut tx = pool.begin().await.map_err(ApiError::Database)?;
+    let mut tx = pool.begin().await.map_err(|_| DbError::TransactionError)?;
 
     set_transaction_identity(&mut tx, user.id)
         .await
@@ -61,7 +61,7 @@ pub async fn patch_me(
         .await
         .map_err(ApiError::Database)?;
 
-    tx.commit().await.map_err(ApiError::Database)?;
+    tx.commit().await.map_err(|_| DbError::TransactionError)?;
 
     match updated {
         Some(p) => Ok(Json(p)),
@@ -83,7 +83,7 @@ pub async fn put_me(
         .validate()
         .map_err(|e| ApiError::Validation(e.to_string()))?;
 
-    let mut tx = pool.begin().await.map_err(ApiError::Database)?;
+    let mut tx = pool.begin().await.map_err(|_| DbError::TransactionError)?;
 
     set_transaction_identity(&mut tx, user.id)
         .await
@@ -93,7 +93,7 @@ pub async fn put_me(
         .await
         .map_err(ApiError::Database)?;
 
-    tx.commit().await.map_err(ApiError::Database)?;
+    tx.commit().await.map_err(|_| DbError::TransactionError)?;
 
     Ok((StatusCode::OK, Json(profile)))
 }

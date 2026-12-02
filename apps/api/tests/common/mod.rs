@@ -46,3 +46,14 @@ pub async fn create_test_opportunity(pool: &PgPool) -> Uuid {
 
     opp_id
 }
+
+#[allow(dead_code)]
+pub async fn create_test_user(pool: &PgPool, user_id: Uuid) {
+    let email = format!("test-{}@hackforge.dev", user_id);
+    sqlx::query("INSERT INTO auth.users (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING")
+        .bind(user_id)
+        .bind(email)
+        .execute(pool)
+        .await
+        .expect("Failed to seed test user");
+}

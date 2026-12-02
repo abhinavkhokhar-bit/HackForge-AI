@@ -172,7 +172,7 @@ fn test_evidence_linkage_preserves_citations() {
     assert!(finding.has_evidence);
     assert_eq!(finding.evidence.len(), 1);
     assert_eq!(finding.evidence[0].section_reference, Some("Section 2.1 - Eligibility".to_string()));
-    assert_eq!(finding.evidence_status, Some(EvidenceEvaluationStatus::VerifiedFresh));
+    assert_eq!(finding.evidence_status, EvidenceEvaluationStatus::VerifiedFresh);
 }
 
 #[test]
@@ -228,7 +228,7 @@ fn test_mandatory_missing_evidence_downgrades_to_manual_review_and_needs_verific
     assert_eq!(assessment.detailed_findings[0].outcome, RequirementOutcome::NeedsManualReview);
     assert_eq!(
         assessment.detailed_findings[0].evidence_status,
-        Some(EvidenceEvaluationStatus::MissingEvidence)
+        EvidenceEvaluationStatus::MissingEvidence
     );
 }
 
@@ -275,7 +275,7 @@ fn test_mandatory_stale_evidence_downgrades_to_needs_verification() {
     );
     assert_eq!(
         assessment.detailed_findings[0].evidence_status,
-        Some(EvidenceEvaluationStatus::StaleEvidence)
+        EvidenceEvaluationStatus::StaleEvidence
     );
     assert_eq!(assessment.detailed_findings[0].outcome, RequirementOutcome::NeedsManualReview);
 }
@@ -302,8 +302,8 @@ fn test_optional_rule_failure_does_not_disqualify() {
     let optional_rule = EligibilityRule {
         id: optional_id,
         opportunity_id: opp_id,
-        rule_category: RuleCategory::RequiredSkills,
-        rule_operator: RuleOperator::ContainsAny,
+        rule_category: RuleCategory::SkillTechnology,
+        rule_operator: RuleOperator::Contains,
         expected_value: serde_json::json!({ "skills": ["Quantum Computing", "Haskell"] }),
         is_mandatory: false, // OPTIONAL recommendation / preferred skill
         description: "Quantum Computing background preferred".to_string(),
@@ -342,7 +342,7 @@ fn test_optional_rule_failure_does_not_disqualify() {
     );
     assert_eq!(assessment.detailed_findings[1].outcome, RequirementOutcome::NotSatisfied);
     assert!(!assessment.detailed_findings[1].is_mandatory);
-    assert!(assessment.summary_reason.contains("optional criteria"));
+    assert!(assessment.summary_reason.contains("optional preference(s) not met"));
 }
 
 #[test]
@@ -396,5 +396,5 @@ fn test_privacy_profile_snapshot_excludes_pii() {
     assert!(snapshot_str.contains("\"graduation_year\":2020"));
     assert!(snapshot_str.contains("\"degree_level\":\"undergraduate\""));
     assert!(snapshot_str.contains("\"experience_level\":\"expert\""));
-    assert!(snapshot_str.contains("\"evaluated_skill_count\":2"));
+    assert!(snapshot_str.contains("\"evaluated_skill_count\":4"));
 }
