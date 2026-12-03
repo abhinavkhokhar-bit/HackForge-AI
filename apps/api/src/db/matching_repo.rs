@@ -133,8 +133,12 @@ pub async fn get_match_score(
     let row_opt = sqlx::query(
         r#"
         SELECT 
-            id, user_id, opportunity_id, overall_score, contributing_factors,
-            calculated_at, coverage_percentage, confidence_level,
+            id, user_id, opportunity_id,
+            overall_score::DOUBLE PRECISION AS overall_score,
+            contributing_factors,
+            calculated_at,
+            coverage_percentage::DOUBLE PRECISION AS coverage_percentage,
+            confidence_level,
             algorithm_version, eligibility_status, is_actionable,
             action_recommendation
         FROM public.match_scores
@@ -224,8 +228,12 @@ pub async fn list_user_matches(
     let rows = sqlx::query(
         r#"
         SELECT 
-            id, user_id, opportunity_id, overall_score, contributing_factors,
-            calculated_at, coverage_percentage, confidence_level,
+            id, user_id, opportunity_id,
+            overall_score::DOUBLE PRECISION AS overall_score,
+            contributing_factors,
+            calculated_at,
+            coverage_percentage::DOUBLE PRECISION AS coverage_percentage,
+            confidence_level,
             algorithm_version, eligibility_status, is_actionable,
             action_recommendation
         FROM public.match_scores

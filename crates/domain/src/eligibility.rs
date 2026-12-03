@@ -1647,4 +1647,141 @@ mod tests {
             "Mandatory rules without evidence must produce NEEDS_VERIFICATION, never ELIGIBLE"
         );
     }
+
+    // ---------------------------------------------------------------------------
+    // EvidencePolicy::evaluate_evidence_set — exhaustive badge status coverage
+    //
+    // These tests directly validate the backend logic surfaced by the new
+    // evidence-status-badge UI feature (Kiro spec: evidence-status-badge).
+    // Each test asserts the EvidenceEvaluationStatus that the frontend badge
+    // must display for the corresponding data condition.
+    // ---------------------------------------------------------------------------
+
+    #[test]
+    fn test_evidence_status_verified_fresh() {
+        let now = Utc::now();
+        let policy = EvidencePolicy::default();
+        let evidence = sample_valid_evidence(now); // 10 days old, high confidence, verified source
+        let (status, reason) = policy.evaluate_evidence_set(&evidence, now);
+        assert_eq!(
+            status,
+            EvidenceEvaluationStatus::VerifiedFresh,
+            "Fresh, high-confidence evidence from a verified source must be VERIFIED_FRESH"
+        );
+        assert!(reason.is_none(), "No issue reason expected for VERIFIED_FRESH");
+    }
+
+    #[test]
+    fn test_evidence_status_missing_evidence() {
+        let now = Utc::now();
+        let policy = EvidencePolicy::default();
+        let (status, reason) = policy.evaluate_evidence_set(&[], now);
+        assert_eq!(
+            status,
+            EvidenceEvaluationStatus::MissingEvidence,
+            "Empty evidence slice must produce MISSING_EVIDENCE"
+        );
+        assert!(reason.is_some(), "An issue reason must accompany MISSING_EVIDENCE");
+    }
+
+    #[test]
+    fn test_evidence_status_stale_evidence() {
+        let now = Utc::now();
+        let policy = EvidencePolicy::default();
+        let evidence = sample_stale_evidence(now); // 250 days old → exceeds 180-day limit
+        let (status, reason) = policy.evaluate_evidence_set(&evidence, now);
+        assert_eq!(
+            status,
+            EvidenceEvaluationStatus::StaleEvidence,
+            "Evidence older than 180 days must produce STALE_EVIDENCE"
+        );
+        assert!(
+            reason.as_deref().unwrap_or("").contains("stale"),
+            "Stale evidence reason must mention 'stale'"
+        );
+    }
+
+    #[test]
+    fn test_evidence_status_low_confidence() {
+        let now = Utc::now();
+        let policy = EvidencePolicy::default();
+        let evidence = sample_low_confidence_evidence(now); // confidence_level = "low"
+        let (status, reason) = policy.evaluate_evidence_set(&evidence, now);
+        assert_eq!(
+            status,
+            EvidenceEvaluationStatus::LowConfidence,
+            "Evidence with confidence_level 'low' must produce LOW_CONFIDENCE"
+        );
+        assert!(reason.is_some());
+    }
+
+    #[test]
+    fn test_evidence_status_invalid_source_rejected() {
+        let now = Utc::now();
+        let policy = EvidencePolicy::default();
+        let mut ev = sample_valid_evidence(now);
+        ev[0].source_verification_status = Some("rejected".to_string());
+        let (status, _) = policy.evaluate_evidence_set(&ev, now);
+        assert_eq!(
+            status,
+            EvidenceEvaluationStatus::InvalidSource,
+            "Evidence with rejected source verification status must produce INVALID_SOURCE"
+        );
+    }
+
+    #[test]
+    fn test_evidence_status_invalid_source_missing_url() {
+        let now = Utc::now();
+        let policy = EvidencePolicy::default(); // require_valid_source_url = true
+        let mut ev = sample_valid_evidence(now);
+        ev[0].source_url = None; // Remove source URL
+        let (status, _) = policy.evaluate_evidence_set(&ev, now);
+        assert_eq!(
+            status,
+            EvidenceEvaluationStatus::InvalidSource,
+            "Evidence without a canonical source URL must produce INVALID_SOURCE"
+        );
+    }
+
+    #[test]
+    fn test_evidence_status_one_valid_among_mixed() {
+        // If at least one evidence item passes the policy audit, the set is VERIFIED_FRESH.
+        let now = Utc::now();
+        let policy = EvidencePolicy::default();
+        let mut mixed = sample_stale_evidence(now); // stale item first
+        mixed.extend(sample_valid_evidence(now));  // valid item second
+        let (status, reason) = policy.evaluate_evidence_set(&mixed, now);
+        assert_eq!(
+            status,
+            EvidenceEvaluationStatus::VerifiedFresh,
+            "At least one valid item in a mixed set must produce VERIFIED_FRESH"
+        );
+        assert!(reason.is_none());
+    }
+
+    #[test]
+    fn test_evidence_status_policy_max_age_boundary() {
+        let now = Utc::now();
+        let policy = EvidencePolicy { max_evidence_age_days: 180, ..Default::default() };
+
+        // Exactly at boundary: 180 days → should still be VERIFIED_FRESH
+        let mut ev_at_boundary = sample_valid_evidence(now);
+        ev_at_boundary[0].verified_at = now - chrono::Duration::days(180);
+        let (status_boundary, _) = policy.evaluate_evidence_set(&ev_at_boundary, now);
+        assert_eq!(
+            status_boundary,
+            EvidenceEvaluationStatus::VerifiedFresh,
+            "Evidence exactly at the 180-day boundary must still be VERIFIED_FRESH"
+        );
+
+        // One day over boundary: 181 days → STALE_EVIDENCE
+        let mut ev_over_boundary = sample_valid_evidence(now);
+        ev_over_boundary[0].verified_at = now - chrono::Duration::days(181);
+        let (status_over, _) = policy.evaluate_evidence_set(&ev_over_boundary, now);
+        assert_eq!(
+            status_over,
+            EvidenceEvaluationStatus::StaleEvidence,
+            "Evidence one day over the 180-day boundary must be STALE_EVIDENCE"
+        );
+    }
 }

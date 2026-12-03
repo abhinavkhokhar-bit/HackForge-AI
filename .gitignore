@@ -55,6 +55,11 @@ Thumbs.db
 coverage/
 *.lcov
 .nyc_output
+playwright-report/
+test-results/
+apps/web/playwright-report/
+apps/web/test-results/
+apps/web/out/
 
 # Temporary files
 tmp/

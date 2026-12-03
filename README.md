@@ -83,7 +83,7 @@ flowchart TD
 | **Frontend** | Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS | Responsive SSR/CSR UI across 7 routes |
 | **Backend** | Rust, Axum 0.7, Tokio, Tower HTTP, SQLx 0.8 | Type-safe REST API and database repositories |
 | **Domain** | Pure Rust (`crates/domain`) | Deterministic eligibility, matching, strategy, and execution progress |
-| **Database** | PostgreSQL 16+ | 13 forward-only migrations, composite FKs, `FORCE ROW LEVEL SECURITY` |
+| **Database** | PostgreSQL 16+ | 14 forward-only migrations, composite FKs, `FORCE ROW LEVEL SECURITY` |
 | **Auth** | Supabase Auth (JWT) | Strict `iss`/`aud`/`exp`/`nbf` validation, `HS256` or `RS256`/`ES256` JWKS |
 | **AI (Optional)** | Gemini API (`gemini-1.5-flash`) | Server-side concept enrichment with deterministic fallback |
 
@@ -128,7 +128,7 @@ flowchart TD
 
 ## 9. Database Migrations & Seed Data
 
-Start a disposable PostgreSQL 16 instance and apply all 13 migrations in chronological order:
+Start a disposable PostgreSQL 16 instance and apply all 14 migrations in chronological order:
 
 ```bash
 # 1. Start PostgreSQL 16 container
@@ -205,11 +205,17 @@ docker run --rm -v "$(pwd):/workspace" -w /workspace -e CARGO_TARGET_DIR=/tmp/ta
 
 ---
 
-## 13. Known Limitations
+## 13. Public Static Demo Mode (Zero-Backend)
+
+HackForge AI also supports a static public demo build (`NEXT_PUBLIC_DEMO_MODE=true`) that exports to `apps/web/out/` for free static hosting (such as Cloudflare Pages) with curated sample data, deterministic eligibility/matching/strategy engines, and browser-local `localStorage` persistence. See [docs/FREE_DEMO_DEPLOYMENT.md](docs/FREE_DEMO_DEPLOYMENT.md) for exact build and configuration instructions.
+
+---
+
+## 14. Known Limitations
 
 - **Curated Ingestion (No Automated Crawling):** Opportunities, rules, and evidence are ingested via curated SQL seeds or admin endpoints (`POST /api/v1/admin/opportunities`); automated web crawling is not implemented.
 - **Windows Host SAC Blocker:** Native Windows Cargo compilation is blocked on hosts enforcing Windows Smart App Control (`os error 4551`); Linux Docker or CI runners are required for Rust compilation on such hosts.
 - **Live Gemini Endpoint Untested Without API Key:** Offline fallback and JSON schema rejection are verified in code, but live `gemini-1.5-flash` availability is not tested without a configured `GEMINI_API_KEY`.
-- **Manual Browser Verification:** No Playwright/Vitest browser test suite is configured in `apps/web`; end-to-end UI journeys require manual verification against a running API and database (see [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) and [docs/TESTING_STRATEGY.md](docs/TESTING_STRATEGY.md)).
-- **Contradiction Detection Not Implemented:** When multiple sources exist for a single opportunity, `classify_claim_provenance` does not perform automated contradiction detection across conflicting sources.
-- **Kiro IDE Artifacts Pending:** [docs/KIRO_DEVELOPMENT_PLAN.md](docs/KIRO_DEVELOPMENT_PLAN.md) defines the Kiro spec-driven plan, but no genuine `.kiro/` IDE specs or task execution artifacts exist in the repository yet.
+- **Browser & Integration Test Suites:** Playwright E2E suites cover both the 10 full-stack user journeys (`apps/web/e2e/journeys.spec.ts`) and the static demo mode (`apps/web/e2e/demo.spec.ts`), alongside 149 Rust unit and PostgreSQL 16 integration tests.
+- **Kiro Spec-Driven Development:** Root `.kiro/specs/evidence-status-badge/` documents the evidence-status badge feature (`requirements.md`, `design.md`, `tasks.md`) integrated into the opportunity eligibility UI and domain tests.
+- **Static Demo Persistence:** In `NEXT_PUBLIC_DEMO_MODE=true`, edits are stored in browser `localStorage` only and do not sync across devices.

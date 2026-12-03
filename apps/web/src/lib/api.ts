@@ -1,6 +1,39 @@
 // HackForge AI — Typed Opportunity API Client
 // Standardized RFC 7807 error handling and typed query parameters.
 
+import { isDemoMode } from "./demo/config";
+import {
+  demoCreateMilestone,
+  demoCreateOrInitPlan,
+  demoCreateTask,
+  demoDeleteMilestone,
+  demoDeletePlan,
+  demoDeleteTask,
+  demoEvaluateEligibility,
+  demoEvaluateMatch,
+  demoFetchAllMatches,
+  demoFetchEligibility,
+  demoFetchMatch,
+  demoFetchOpportunities,
+  demoFetchOpportunityDetail,
+  demoFetchOpportunityPlan,
+  demoFetchPlanById,
+  demoFetchProfile,
+  demoFetchProgress,
+  demoFetchSaved,
+  demoFetchStrategy,
+  demoFetchStrategyById,
+  demoFetchUserPlans,
+  demoGenerateStrategy,
+  demoPatchProfile,
+  demoRemoveSaved,
+  demoSaveOpportunity,
+  demoUpdateMilestone,
+  demoUpdatePlan,
+  demoUpdateTask,
+  demoUpsertProfile,
+} from "./demo/storage";
+
 export type OpportunityCategory =
   | "hackathon"
   | "competition"
@@ -263,8 +296,13 @@ function buildHeaders(token?: string | null): HeadersInit {
     Accept: "application/json",
     "Content-Type": "application/json",
   };
-  if (token) {
-    headers["Authorization"] = `Bearer ${token}`;
+  const effectiveToken =
+    token ??
+    (typeof window !== "undefined"
+      ? window.localStorage.getItem("hackforge_access_token")
+      : null);
+  if (effectiveToken) {
+    headers["Authorization"] = `Bearer ${effectiveToken}`;
   }
   return headers;
 }
@@ -317,6 +355,9 @@ export async function fetchOpportunities(
   query: OpportunityListQuery = {},
   token?: string | null
 ): Promise<PaginatedOpportunitiesResponse> {
+  if (isDemoMode()) {
+    return demoFetchOpportunities(query);
+  }
   const base = getApiBaseUrl();
   const url = new URL(`${base}/api/v1/opportunities`);
 
@@ -349,6 +390,13 @@ export async function fetchOpportunityDetail(
   idOrSlug: string,
   token?: string | null
 ): Promise<OpportunityDetail> {
+  if (isDemoMode()) {
+    try {
+      return demoFetchOpportunityDetail(idOrSlug);
+    } catch {
+      throw new ApiClientError("Opportunity not found.", 404);
+    }
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/opportunities/${encodeURIComponent(idOrSlug)}`;
 
@@ -370,6 +418,9 @@ export async function saveOpportunity(
   priority: string = "medium",
   token?: string | null
 ): Promise<{ id: string; opportunity_id: string; priority: string }> {
+  if (isDemoMode()) {
+    return demoSaveOpportunity(opportunityId, notes, priority);
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/me/saved-opportunities`;
 
@@ -393,6 +444,10 @@ export async function removeSavedOpportunity(
   opportunityId: string,
   token?: string | null
 ): Promise<void> {
+  if (isDemoMode()) {
+    demoRemoveSaved(opportunityId);
+    return;
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/me/saved-opportunities/${encodeURIComponent(opportunityId)}`;
 
@@ -410,6 +465,9 @@ export async function removeSavedOpportunity(
 export async function fetchSavedOpportunities(
   token?: string | null
 ): Promise<SavedOpportunityItem[]> {
+  if (isDemoMode()) {
+    return demoFetchSaved();
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/me/saved-opportunities`;
 
@@ -429,6 +487,9 @@ export async function fetchSavedOpportunities(
 export async function fetchUserProfile(
   token?: string | null
 ): Promise<UserProfile | null> {
+  if (isDemoMode()) {
+    return demoFetchProfile();
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/me`;
 
@@ -452,6 +513,9 @@ export async function upsertUserProfile(
   payload: CreateProfileRequest,
   token?: string | null
 ): Promise<UserProfile> {
+  if (isDemoMode()) {
+    return demoUpsertProfile(payload);
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/me`;
 
@@ -471,6 +535,9 @@ export async function updateUserProfilePartial(
   payload: UpdateProfileRequest,
   token?: string | null
 ): Promise<UserProfile> {
+  if (isDemoMode()) {
+    return demoPatchProfile(payload);
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/me`;
 
@@ -541,6 +608,9 @@ export async function evaluateEligibilityAssessment(
   idOrSlug: string,
   token?: string | null
 ): Promise<EligibilityAssessment> {
+  if (isDemoMode()) {
+    return demoEvaluateEligibility(idOrSlug);
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/opportunities/${encodeURIComponent(idOrSlug)}/eligibility-assessment`;
 
@@ -560,6 +630,9 @@ export async function fetchEligibilityAssessment(
   idOrSlug: string,
   token?: string | null
 ): Promise<EligibilityAssessment | null> {
+  if (isDemoMode()) {
+    return demoFetchEligibility(idOrSlug);
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/opportunities/${encodeURIComponent(idOrSlug)}/eligibility-assessment`;
 
@@ -631,6 +704,9 @@ export async function evaluateOpportunityMatch(
   idOrSlug: string,
   token?: string | null
 ): Promise<OpportunityMatchScore> {
+  if (isDemoMode()) {
+    return demoEvaluateMatch(idOrSlug);
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/opportunities/${encodeURIComponent(idOrSlug)}/match`;
 
@@ -650,6 +726,9 @@ export async function fetchOpportunityMatch(
   idOrSlug: string,
   token?: string | null
 ): Promise<OpportunityMatchScore | null> {
+  if (isDemoMode()) {
+    return demoFetchMatch(idOrSlug);
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/opportunities/${encodeURIComponent(idOrSlug)}/match`;
 
@@ -674,6 +753,9 @@ export async function fetchUserMatches(
   offset: number = 0,
   token?: string | null
 ): Promise<OpportunityMatchScore[]> {
+  if (isDemoMode()) {
+    return demoFetchAllMatches().slice(offset, offset + limit);
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/matches?limit=${limit}&offset=${offset}`;
 
@@ -878,6 +960,9 @@ export async function generateOpportunityStrategy(
   idOrSlug: string,
   token?: string | null
 ): Promise<OpportunityStrategy> {
+  if (isDemoMode()) {
+    return demoGenerateStrategy(idOrSlug);
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/opportunities/${encodeURIComponent(idOrSlug)}/strategy`;
 
@@ -897,6 +982,9 @@ export async function fetchOpportunityStrategy(
   idOrSlug: string,
   token?: string | null
 ): Promise<OpportunityStrategy | null> {
+  if (isDemoMode()) {
+    return demoFetchStrategy(idOrSlug);
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/opportunities/${encodeURIComponent(idOrSlug)}/strategy`;
 
@@ -920,6 +1008,9 @@ export async function fetchStrategyById(
   strategyId: string,
   token?: string | null
 ): Promise<OpportunityStrategy | null> {
+  if (isDemoMode()) {
+    return demoFetchStrategyById(strategyId);
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/strategies/${encodeURIComponent(strategyId)}`;
 
@@ -1098,6 +1189,9 @@ export async function createOrInitializeExecutionPlan(
   payload: CreateExecutionPlanRequest,
   token?: string | null
 ): Promise<ExecutionPlanDetail> {
+  if (isDemoMode()) {
+    return demoCreateOrInitPlan(oppIdOrSlug, payload);
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/opportunities/${encodeURIComponent(oppIdOrSlug)}/execution-plans`;
 
@@ -1117,6 +1211,9 @@ export async function fetchOpportunityExecutionPlan(
   oppIdOrSlug: string,
   token?: string | null
 ): Promise<ExecutionPlanDetail | null> {
+  if (isDemoMode()) {
+    return demoFetchOpportunityPlan(oppIdOrSlug);
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/opportunities/${encodeURIComponent(oppIdOrSlug)}/execution-plan`;
 
@@ -1140,6 +1237,9 @@ export async function fetchExecutionPlanById(
   planId: string,
   token?: string | null
 ): Promise<ExecutionPlanDetail | null> {
+  if (isDemoMode()) {
+    return demoFetchPlanById(planId);
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/execution-plans/${encodeURIComponent(planId)}`;
 
@@ -1162,6 +1262,9 @@ export async function fetchExecutionPlanById(
 export async function fetchUserExecutionPlans(
   token?: string | null
 ): Promise<ExecutionPlan[]> {
+  if (isDemoMode()) {
+    return demoFetchUserPlans();
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/me/execution-plans`;
 
@@ -1182,6 +1285,9 @@ export async function updateExecutionPlan(
   payload: UpdateExecutionPlanRequest,
   token?: string | null
 ): Promise<ExecutionPlan> {
+  if (isDemoMode()) {
+    return demoUpdatePlan(planId, payload).plan;
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/execution-plans/${encodeURIComponent(planId)}`;
 
@@ -1201,6 +1307,10 @@ export async function deleteExecutionPlan(
   planId: string,
   token?: string | null
 ): Promise<void> {
+  if (isDemoMode()) {
+    demoDeletePlan(planId);
+    return;
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/execution-plans/${encodeURIComponent(planId)}`;
 
@@ -1220,6 +1330,9 @@ export async function createExecutionMilestone(
   payload: CreateMilestoneRequest,
   token?: string | null
 ): Promise<ExecutionMilestone> {
+  if (isDemoMode()) {
+    return demoCreateMilestone(planId, payload);
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/execution-plans/${encodeURIComponent(planId)}/milestones`;
 
@@ -1240,6 +1353,9 @@ export async function updateExecutionMilestone(
   payload: UpdateMilestoneRequest,
   token?: string | null
 ): Promise<ExecutionMilestone> {
+  if (isDemoMode()) {
+    return demoUpdateMilestone(milestoneId, payload);
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/execution-milestones/${encodeURIComponent(milestoneId)}`;
 
@@ -1259,6 +1375,10 @@ export async function deleteExecutionMilestone(
   milestoneId: string,
   token?: string | null
 ): Promise<void> {
+  if (isDemoMode()) {
+    demoDeleteMilestone(milestoneId);
+    return;
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/execution-milestones/${encodeURIComponent(milestoneId)}`;
 
@@ -1278,6 +1398,9 @@ export async function createExecutionTask(
   payload: CreateTaskRequest,
   token?: string | null
 ): Promise<ExecutionTask> {
+  if (isDemoMode()) {
+    return demoCreateTask(planId, payload);
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/execution-plans/${encodeURIComponent(planId)}/tasks`;
 
@@ -1298,6 +1421,9 @@ export async function updateExecutionTask(
   payload: UpdateTaskRequest,
   token?: string | null
 ): Promise<ExecutionTask> {
+  if (isDemoMode()) {
+    return demoUpdateTask(taskId, payload);
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/execution-tasks/${encodeURIComponent(taskId)}`;
 
@@ -1317,6 +1443,10 @@ export async function deleteExecutionTask(
   taskId: string,
   token?: string | null
 ): Promise<void> {
+  if (isDemoMode()) {
+    demoDeleteTask(taskId);
+    return;
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/execution-tasks/${encodeURIComponent(taskId)}`;
 
@@ -1335,6 +1465,9 @@ export async function fetchExecutionProgress(
   planId: string,
   token?: string | null
 ): Promise<ExecutionProgress> {
+  if (isDemoMode()) {
+    return demoFetchProgress(planId);
+  }
   const base = getApiBaseUrl();
   const url = `${base}/api/v1/execution-plans/${encodeURIComponent(planId)}/progress`;
 
